@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   ============================================================
-  BUILD: 2026-11-26 13:18:05 (local)
+  BUILD: 2026-11-30 01:04:48 (local)
   ------------------------------------------------------------
   MAINTENANCE RULE — READ BEFORE EDITING THIS FILE:
   Whenever the code in this file is modified in any way,
@@ -30,7 +30,18 @@
   that overlays the map, add its element id to overlayPanelIds in the
   loader so dinosaurs avoid it. If you must change anything the egg
   depends on, tell the owner that dino-egg/dino-ae-ui.js needs a
-  matching change. Check by searching this file for "EGG-HOOK" (3 sections).
+  matching change. Check by searching this file for "EGG-HOOK" (4 sections: loader, dock, palette, route).
+  DOGFIGHT (second optional easter egg) lives in ./sky-egg/sky-egg.js and
+  plugs into the SAME three EGG-HOOK sections (the loader loads it, the dock
+  lets its panel #sky-panel share the properties-panel slot, the palette adds
+  its command). Without that folder the app runs normally. Read
+  sky-egg/README-AI.md before touching it.
+  CARS (third optional easter egg) lives in ./car-egg/ (car-sprites.js,
+  car-egg.js, README-AI.md). It uses the loader (loads both files), the
+  palette (its command) and a fourth hook, EGG-HOOK route (routeApplyResult
+  calls eggRouteNotify; the host publishes onRouteChange / getRoute /
+  lookupRoad). Without that folder the app runs normally. Read
+  car-egg/README-AI.md before touching it.
   ------------------------------------------------------------
   CHANGELOG — every code change needs an entry. Search this file for
   "CHANGELOG:START": bump APP_VERSION and add an entry at the TOP of
@@ -551,6 +562,28 @@ document.head.appendChild(s);})();</script>
     .settings-pane h4 { font-size: 1.05rem; font-weight: 600; color: var(--text); margin: 0 0 4px; }
     .settings-pane-sub { font-size: 0.78rem; color: var(--text-3); margin: 0 0 12px; line-height: 1.45; }
     #settings-box .static-item { margin-bottom: 6px; }
+    /* settings search (1.8.0) */
+    .settings-head { gap: 12px; }
+    .settings-search { flex: 0 1 320px; min-width: 160px; margin-left: auto; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 5px 0 10px; border: 1px solid var(--border-hi); border-radius: 8px; background: var(--surface); color: var(--text-3); font-size: 0.8rem; }
+    .settings-search:focus-within { border-color: var(--accent); outline: 2px solid var(--accent-border); }
+    .settings-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 0.82rem; }
+    .settings-search button { width: 24px; height: 24px; border: 0; border-radius: 6px; background: none; color: var(--text-3); cursor: pointer; }
+    .settings-search button:hover { background: var(--surface-2); color: var(--text); }
+    .settings-search [hidden] { display: none; }
+    .settings-nav-btn[data-count]::after { content: attr(data-count); margin-left: auto; font-size: 0.72rem; opacity: 0.85; }
+    .settings-nav-btn[data-count="0"] { opacity: 0.45; }
+    .ss-group-title { margin: 14px 0 4px; font-size: 0.72rem; font-weight: 600; color: var(--text-3); }
+    .ss-result { padding: 9px 12px; border-radius: 8px; border-left: 3px solid transparent; cursor: pointer; color: var(--text); font-size: 0.84rem; }
+    .ss-result[aria-selected="true"] { background: var(--accent-soft); border-left-color: var(--accent); }
+    .ss-result small { display: block; margin-top: 2px; color: var(--text-3); font-size: 0.72rem; line-height: 1.4; }
+    .ss-result mark { background: none; color: inherit; text-decoration: underline 2px var(--accent); }
+    #settings-box .is-found, .ss-found { background: var(--accent-soft) !important; outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+    .ss-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    @media (max-width: 640px) {
+        .settings-head { flex-wrap: wrap; }
+        .settings-search { order: 3; flex: 1 1 100%; height: 44px; margin-left: 0; }
+        .settings-search input { font-size: 16px; }
+    }
     @media (max-width: 700px) {
         .settings-dlg { width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; border-radius: 0; border: 0; }
         .settings-main { flex-direction: column; }
@@ -754,6 +787,13 @@ document.head.appendChild(s);})();</script>
     .locked-banner { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; color: var(--text-2); }
     .locked-ui > *:not(.ae-flags):not(.locked-banner) { pointer-events: none; opacity: 0.6; }
     .locked-ui .copy-btn { pointer-events: auto; }
+    .route-handle { background: none; border: 0; }
+    .route-handle span { display: flex; width: 26px; height: 26px; align-items: center; justify-content: center; border-radius: 50%; background: #2563eb; color: #fff; font: 700 12px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,0.45); cursor: grab; }
+    .ae-route { margin: 0 0 12px; }
+    .ae-route .route-row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; font-size: 0.76rem; border-bottom: 1px solid var(--border); }
+    .ae-route .route-row span { color: var(--text-3); } .ae-route .route-row b { font-weight: 600; text-align: right; }
+    .ae-route .route-status { margin-top: 8px; } .ae-route .route-status.warn { border-color: var(--accent-border); background: var(--accent-soft); }
+    .ae-route .route-btns { display: flex; gap: 6px; margin: 8px 0; } .ae-route .route-btns .btn { padding: 7px 10px; font-size: 0.74rem; }
     .h-icon:disabled { opacity: 0.35; cursor: default; }
     .h-icon:disabled:hover { background: transparent; color: var(--text-2); }
     .fx-row[aria-current="true"] { outline-offset: -2px; }
@@ -1242,6 +1282,7 @@ document.head.appendChild(s);})();</script>
                 <span class="map-tool-sep" role="separator"></span>
                 <button class="map-tool" id="tool-measure"><i class="fas fa-ruler"></i> Measure</button>
                 <button class="map-tool" id="tool-measure-area"><i class="fas fa-vector-square"></i> Area</button>
+                <button class="map-tool" id="tool-route" title="Road route and driving time between two points"><i class="fas fa-car-side"></i> Route</button>
                 <span class="map-tool-sep" role="separator"></span>
                 <button class="map-tool" id="tool-los"><i class="fas fa-satellite-dish"></i> Link</button>
                 <span class="map-tool-sep" role="separator"></span>
@@ -1340,11 +1381,9 @@ document.head.appendChild(s);})();</script>
         <span class="sb-seg" id="sb-simp" hidden></span>
         <span class="sb-spacer"></span>
         <button class="sb-seg" id="sb-minimap" title="Show or hide the minimap"><i class="fas fa-map"></i> Minimap</button>
-        <button class="sb-seg" id="sb-stress" title="Temporary: stress-test the display with generated data"><i class="fas fa-flask"></i> Stress test</button>
-        <button class="sb-seg" id="sb-perf" title="Temporary: map complexity and frame rate. Click to copy diagnostics."><i class="fas fa-gauge-high"></i> <span id="sb-perf-text">…</span></button>
         <span class="sb-seg sb-progress" id="sb-progress" hidden><span id="sb-progress-label"></span><span class="sb-progress-track"><span class="sb-progress-fill" id="sb-progress-fill"></span></span></span>
         <div class="terrain-status" id="terrain-status"><i class="fas fa-circle" style="font-size: 0.5rem; color: var(--text-3);"></i> No terrain loaded</div>
-        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-11-26 13:18:05</span>
+        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-11-30 01:04:48</span>
     </div>
 
     <input type="file" id="file-input" accept=".hgt,.HGT" multiple style="display:none">
@@ -1386,6 +1425,11 @@ document.head.appendChild(s);})();</script>
         <div class="settings-dlg" role="dialog" aria-modal="true" aria-labelledby="settings-title">
             <div class="settings-head">
                 <h3 id="settings-title"><i class="fas fa-gear"></i> Settings</h3>
+                <div class="settings-search" id="settings-search">
+                    <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                    <input id="settings-query" type="text" role="combobox" autocomplete="off" spellcheck="false" aria-label="Search settings" aria-controls="settings-results" aria-expanded="false" aria-autocomplete="list" placeholder="Search settings">
+                    <button type="button" id="settings-clear" aria-label="Clear search" hidden><i class="fas fa-xmark"></i></button>
+                </div>
                 <button class="settings-x" id="settings-close" type="button" aria-label="Close settings"><i class="fas fa-xmark"></i></button>
             </div>
             <div class="settings-alert" id="settings-alert" role="alert" hidden>
@@ -1398,6 +1442,8 @@ document.head.appendChild(s);})();</script>
                 <div class="settings-pane" id="settings-pane">
                     <h4 id="settings-pane-title"></h4>
                     <p class="settings-pane-sub" id="settings-pane-sub"></p>
+                    <p class="ss-sr" id="settings-status" role="status"></p>
+                    <div id="settings-results" role="listbox" aria-label="Matching settings" hidden></div>
                     <div id="settings-box"></div>
                 </div>
             </div>
@@ -1462,15 +1508,16 @@ document.head.appendChild(s);})();</script>
                 hoverPreview: true,
                 liveDraw: true,
                 showAllHeatmaps: false,
-                showMapLabels: false,
+                showMapLabels: true,            // labels are always on; each item has its own Label switch
                 mapLabelSize: 12,
                 mapLabelOffsetX: 10,
                 mapLabelOffsetY: 0,
                 mapLabelFont: 'Inter',
-                mapLabelShowDesc: false,
                 mapLabelMinZoom: 0,
                 mapLabelMaxZoom: 25,
                 mapMaxZoom: 25,             // Settings > Map display: how far the map zooms in (10 to 25)
+                minimapPaths: false,        // Settings > Map display: also draw paths and polygons on the minimap (default: markers only)
+                routeOnline: true,          // Settings > Editing: look up road routes online (OSRM); off = straight-line estimates only
                 // Large-data options (Settings → Large datasets)
                 perfCanvas: true,           // draw paths/polygons on one canvas (needs a reload)
                 perfSimplify: true,         // simplify long paths when zoomed out
@@ -1494,7 +1541,7 @@ document.head.appendChild(s);})();</script>
             };
             try {
                 const saved = localStorage.getItem('telco-flags');
-                if (saved) { Object.assign(FLAGS, JSON.parse(saved)); if (FLAGS.mapLabelMaxZoom === 22) FLAGS.mapLabelMaxZoom = 25; }   // 22 used to mean "no upper limit"
+                if (saved) { Object.assign(FLAGS, JSON.parse(saved)); if (FLAGS.mapLabelMaxZoom === 22) FLAGS.mapLabelMaxZoom = 25; FLAGS.showMapLabels = true; }   // 22 used to mean "no upper limit"
             } catch (e) {}
             // One-time switch to the new defaults (canvas rendering + path simplification on) for browsers that already saved the old ones.
             // After this it is just a normal setting: turn it off in Settings → Performance and it stays off.
@@ -2244,7 +2291,14 @@ document.head.appendChild(s);})();</script>
                 const ne = b.getNorthEast();
                 const groundWidth = haversine(nw, ne);
                 mmScaleEl.textContent = formatScaleNice(groundWidth);
+                updateMinimapTitle();
             }
+            // Hovering the minimap header shows the main map's zoom level.
+            function updateMinimapTitle() {
+                const hd = mmScaleEl.parentElement;
+                if (hd && map) hd.title = 'Map zoom level: ' + (Math.round(map.getZoom() * 10) / 10);
+            }
+            map.on('zoomend', () => { try { updateMinimapTitle(); } catch (e) {} });
             function initMinimap() {
                 if (!FLAGS.minimap) {
                     document.getElementById('minimap-wrap').classList.add('hidden');
@@ -2299,18 +2353,20 @@ document.head.appendChild(s);})();</script>
             // The minimap shows placemarks as small borderless dots (v7 style), thinned to a cap instead of one
             // SVG circle each, so thousands of placemarks stay cheap to draw and to re-project when the minimap moves.
             let _mmPts = [], _mmTimer = null;
+            let _mmLines = [];
             function updateMinimapDots() {
                 scheduleDeclutter(30);
                 if (!minimapDots) return;
-                const pts = [];
+                const pts = [], lines = [];
                 (function walk(list) {
                     for (const n of list) {
                         if (n.visible === false) continue;
                         if (n.type === 'placemark' && n.meta && n.meta.lat != null) pts.push([n.meta.lat, n.meta.lng, n.meta.color || '#4d7c0f']);
+                        else if (FLAGS.minimapPaths && n.meta && n.meta.points && n.meta.points.length > 1 && (n.type === 'path' || n.type === 'polygon' || n.type === 'measure' || n.type === 'measure-area')) lines.push({ pts: n.meta.points, color: n.meta.color || '#4d7c0f', closed: n.type === 'polygon' || n.type === 'measure-area' });
                         if (n.children) walk(n.children);
                     }
                 })(treeNodes);
-                _mmPts = pts;
+                _mmPts = pts; _mmLines = lines;
                 drawMinimapClusters();
             }
             function scheduleMinimapDraw() {
@@ -2337,6 +2393,17 @@ document.head.appendChild(s);})();</script>
                 const MAX = 300, b = minimap.getBounds().pad(0.1), z = minimap.getZoom();
                 let pts = _mmPts.filter(p => b.contains([p[0], p[1]]));
                 if (pts.length > MAX) pts = thinPoints(pts, MAX, z);
+                if (FLAGS.minimapPaths && _mmLines.length) {          // paths and polygons: thin lines, thinned to a few points each, only those that reach the minimap's view
+                    let drawn = 0;
+                    for (const L1 of _mmLines) {
+                        if (drawn >= 400) break;
+                        const step = Math.max(1, Math.ceil(L1.pts.length / 60)), sp = [];
+                        for (let i = 0; i < L1.pts.length; i += step) sp.push(L1.pts[i]);
+                        if (sp[sp.length - 1] !== L1.pts[L1.pts.length - 1]) sp.push(L1.pts[L1.pts.length - 1]);
+                        if (!sp.some(q => b.contains(q))) continue;
+                        minimapDots.addLayer(L.polyline(L1.closed ? sp.concat([sp[0]]) : sp, { color: L1.color, weight: 1.5, opacity: 0.85, interactive: false, smoothFactor: 1 })); drawn++;
+                    }
+                }
                 pts.forEach(p => minimapDots.addLayer(L.circleMarker([p[0], p[1]], { radius: 2, color: p[2], fillColor: p[2], fillOpacity: 0.9, weight: 0, interactive: false })));
             }
             document.getElementById('minimap-close').addEventListener('click', () => {
@@ -3202,16 +3269,18 @@ document.head.appendChild(s);})();</script>
 
             // ==================== SHARED ITEM FLAGS, LOCK, Z-ORDER (one mechanism, used by list, map, selection and properties) ====================
             /* NODEFLAG-PURE:START */
+            const LABEL_TYPES = ['placemark', 'path', 'polygon', 'measure', 'measure-area'];
             const NODE_FLAGS = {
-                visible:          { types: null,                                             direct: false },
-                labelVisible:     { types: ['placemark'],                                    direct: false },
-                pathLabelVisible: { types: ['path', 'polygon', 'measure', 'measure-area'],   direct: true  },   // never reached through a folder
-                locked:           { types: null,                                             direct: false }
+                visible:      { types: null },
+                labelVisible: { types: LABEL_TYPES },                 // one "Label" for markers, paths, polygons and measures
+                labelDesc:    { types: LABEL_TYPES },                 // show the description under the name in the label (Properties only)
+                locked:       { types: null }
             };
-            const NODE_FLAG_ORDER = ['visible', 'labelVisible', 'pathLabelVisible', 'locked'];
+            const NODE_FLAG_ORDER = ['visible', 'labelVisible', 'labelDesc', 'locked'];
+            const NODE_MENU_FLAGS = ['visible', 'labelVisible', 'locked'];
             function isFolderNode(n) { return !!n && (n.type === 'folder' || n.type === 'kml'); }
             function flagApplies(node, flag) { const d = NODE_FLAGS[flag]; return !!(d && node && (!d.types || d.types.indexOf(node.type) >= 0)); }
-            function flagValue(node, flag) { return flag === 'locked' ? node.locked === true : node[flag] !== false; }
+            function flagValue(node, flag) { return (flag === 'locked' || flag === 'labelDesc') ? node[flag] === true : node[flag] !== false; }
             // A folder expands to everything inside it, except for flags marked direct.
             function collectFlagTargets(nodes, flag) {
                 const out = [], seen = new Set(), d = NODE_FLAGS[flag];
@@ -3220,7 +3289,7 @@ document.head.appendChild(s);})();</script>
                     if (!n || seen.has(n)) return;
                     seen.add(n);
                     if (flagApplies(n, flag)) out.push(n);
-                    if (isFolderNode(n) && !d.direct) (n.children || []).forEach(walk);
+                    if (isFolderNode(n)) (n.children || []).forEach(walk);
                 };
                 (nodes || []).forEach(walk);
                 return out;
@@ -3242,8 +3311,8 @@ document.head.appendChild(s);})();</script>
             function flagToastText(flag, value, n) {
                 const s = (k, one, many) => k + ' ' + (k === 1 ? one : many);
                 if (flag === 'visible') return (value ? 'Showed ' : 'Hid ') + s(n, 'item', 'items');
-                if (flag === 'labelVisible') return (value ? 'Showed' : 'Hid') + ' labels on ' + s(n, 'marker', 'markers');
-                if (flag === 'pathLabelVisible') return (value ? 'Showed' : 'Hid') + ' labels on ' + s(n, 'path', 'paths');
+                if (flag === 'labelVisible') return (value ? 'Showed' : 'Hid') + ' labels on ' + s(n, 'item', 'items');
+                if (flag === 'labelDesc') return (value ? 'Showed' : 'Hid') + ' descriptions under ' + s(n, 'name', 'names');
                 return (value ? 'Locked ' : 'Unlocked ') + s(n, 'item', 'items');
             }
             // Menu entries for any set of nodes. Wording follows the state: anything on offers Hide, anything off offers Show (a mixed set offers both).
@@ -3251,15 +3320,14 @@ document.head.appendChild(s);})();</script>
                 const out = [];
                 const names = {
                     visible: ['Hide', 'Show', 'fa-eye-slash', 'fa-eye'],
-                    labelVisible: ['Marker labels: Hide', 'Marker labels: Show', 'fa-tag', 'fa-tag'],
-                    pathLabelVisible: ['Path label: Hide', 'Path label: Show', 'fa-signature', 'fa-signature'],
+                    labelVisible: ['Hide labels', 'Show labels', 'fa-tag', 'fa-tag'],
                     locked: ['Unlock', 'Lock', 'fa-lock-open', 'fa-lock']       // locked is "on" when locked: any locked offers Unlock, any unlocked offers Lock
                 };
-                NODE_FLAG_ORDER.forEach(flag => {
+                NODE_MENU_FLAGS.forEach(flag => {
                     const st = flagState(nodes, flag);
                     if (st === 'na') return;
                     const nm = names[flag];
-                    if (st === 'on' || st === 'mixed') out.push({ flag, value: flag === 'locked' ? false : false, label: nm[0], icon: nm[2] });
+                    if (st === 'on' || st === 'mixed') out.push({ flag, value: false, label: nm[0], icon: nm[2] });
                     if (st === 'off' || st === 'mixed') out.push({ flag, value: true, label: nm[1], icon: nm[3] });
                 });
                 return out;
@@ -3491,7 +3559,7 @@ document.head.appendChild(s);})();</script>
                     return {
                         id: node.id, name: node.name, type: node.type,
                         visible: node.visible !== false, expanded: node.expanded !== false,
-                        labelVisible: node.labelVisible !== false, pathLabelVisible: node.pathLabelVisible !== false, locked: node.locked === true, z: hasZ(node) ? node.z : undefined,
+                        labelVisible: node.labelVisible !== false, labelDesc: node.labelDesc === true, locked: node.locked === true, z: hasZ(node) ? node.z : undefined,
                         archivedFrom: node.archivedFrom || null,
                         meta: JSON.parse(JSON.stringify(node.meta || {})),
                         children: (node.children || []).map(toPlain)
@@ -3499,7 +3567,7 @@ document.head.appendChild(s);})();</script>
                 }
                 try {
                     _trackUndo();
-                    await dbPut('places', { id: 'root', tree: treeNodes.filter(n => !(n.meta && n.meta.stress)).map(toPlain), archive: archivedNodes.map(toPlain) });
+                    await dbPut('places', { id: 'root', tree: treeNodes.map(toPlain), archive: archivedNodes.map(toPlain) });
                     try { scheduleStorageCheck(); } catch (e) {}
                 } catch (e) { console.warn('persistTree failed', e); }
             }
@@ -3518,7 +3586,7 @@ document.head.appendChild(s);})();</script>
                 return {
                     id: p.id, name: p.name, type: p.type,
                     visible: p.visible !== false, expanded: p.expanded !== false,
-                    labelVisible: p.labelVisible !== false, pathLabelVisible: p.pathLabelVisible !== false, locked: p.locked === true,
+                    labelVisible: p.labelVisible !== false && p.pathLabelVisible !== false, labelDesc: p.labelDesc === true, locked: p.locked === true,   // (pathLabelVisible: a 1.5.0 field, now merged into labelVisible)
                     z: (typeof p.z === 'number' && isFinite(p.z)) ? p.z : undefined,
                     archivedFrom: p.archivedFrom || null,
                     meta: sanitizeMeta(p.meta || {}), layer: null,
@@ -3621,6 +3689,7 @@ document.head.appendChild(s);})();</script>
                         const ll = snapDraggedMarker(layer, node);
                         node.meta.lat = ll.lat;
                         node.meta.lng = ll.lng;
+                        moveLabelWith(node, ll);
                         if (editorState && editorState.node === node) {
                             const latEl = editorBody.querySelector('#ed-lat');
                             const lngEl = editorBody.querySelector('#ed-lng');
@@ -3649,6 +3718,7 @@ document.head.appendChild(s);})();</script>
                         const ll = node.layer.getLatLng();
                         node.meta.lat = ll.lat;
                         node.meta.lng = ll.lng;
+                        moveLabelWith(node, ll);
                         if (editorState && editorState.node === node && editorState.activeTab === 'properties') {
                             const latEl = editorBody.querySelector('#ed-lat');
                             const lngEl = editorBody.querySelector('#ed-lng');
@@ -3704,11 +3774,11 @@ document.head.appendChild(s);})();</script>
                             n.layer = marker;
                             if (n.visible !== false) marker.addTo(drawnItems);
                         } else if ((n.type === 'path' || n.type === 'measure') && n.meta.points) {
-                            const line = L.polyline(n.meta.points, { color: n.meta.color || '#4d7c0f', weight: n.meta.lineThickness || 3 });
+                            const line = L.polyline(n.meta.points, n.meta.route ? routeLayerStyle(n) : { color: n.meta.color || '#4d7c0f', weight: n.meta.lineThickness || 3 });
                             bindLayerFocus(n, line);
                             attachLayerDrag(n, line);
                             const desc = n.meta.desc ? '<br>' + escapeHtml(n.meta.desc) : '';
-                            line.bindPopup(`<b>${escapeHtml(n.name)}</b>${desc}<br>Length: ${formatDistance(n.meta.distance || 0)}`);
+                            line.bindPopup(n.meta.route ? routePopupHtml(n) : `<b>${escapeHtml(n.name)}</b>${desc}<br>Length: ${formatDistance(n.meta.distance || 0)}`);
                             n.layer = line;
                             if (n.visible !== false) line.addTo(drawnItems);
                         } else if ((n.type === 'polygon' || n.type === 'measure-area') && n.meta.points) {
@@ -3751,6 +3821,33 @@ document.head.appendChild(s);})();</script>
                 dark:   { name: 'Dark box',                 text: 'white',  css: () => 'background:rgba(15,23,42,0.84);padding:1px 6px;border-radius:6px;' },
                 color:  { name: 'Marker-colour box',        text: 'white',  css: (c) => `background:${c};padding:1px 6px;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,0.25);` }
             };
+            // The point halfway along a path's length (a polygon's outline is closed). Pure; tested in Node.
+            /* LABELPOS-PURE:START */
+            function pathMidpoint(points, closed) {
+                if (!points || !points.length) return null;
+                if (points.length === 1) return [points[0][0], points[0][1]];
+                const pts = closed && points.length > 2 ? points.concat([points[0]]) : points;
+                const k = Math.cos(pts[0][0] * Math.PI / 180);
+                const seg = [];
+                let total = 0;
+                for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], (pts[i][1] - pts[i - 1][1]) * k); seg.push(d); total += d; }
+                if (total === 0) return [pts[0][0], pts[0][1]];
+                let half = total / 2;
+                for (let i = 0; i < seg.length; i++) {
+                    if (half <= seg[i] || i === seg.length - 1) {
+                        const f = seg[i] === 0 ? 0 : Math.min(1, half / seg[i]);
+                        return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f];
+                    }
+                    half -= seg[i];
+                }
+                return [pts[0][0], pts[0][1]];
+            }
+            /* LABELPOS-PURE:END */
+            // While a marker is dragged, its label moves with it.
+            function moveLabelWith(node, ll) {
+                const ent = labelCache.get(node.id);
+                if (ent && ent.marker) { ent.marker.setLatLng(ll); ent.lat = ll.lat; ent.lng = ll.lng; }
+            }
             function mapLabelCfg() {
                 const num = (v, d) => (v === undefined || v === null || isNaN(v)) ? d : v;
                 return {
@@ -3759,16 +3856,15 @@ document.head.appendChild(s);})();</script>
                     size: FLAGS.mapLabelSize || 12,
                     font: FLAGS.mapLabelFont || 'Inter',
                     offX: num(FLAGS.mapLabelOffsetX, 10),
-                    offY: num(FLAGS.mapLabelOffsetY, 0),
-                    showDesc: !!FLAGS.mapLabelShowDesc
+                    offY: num(FLAGS.mapLabelOffsetY, 0)
                 };
             }
-            function buildMapLabelHtml(name, desc, color, cfg) {
+            function buildMapLabelHtml(name, desc, color, cfg, showDesc, centered) {
                 const st = LABEL_STYLES[cfg.style] || LABEL_STYLES.halo;
                 const mode = cfg.textMode === 'auto' ? st.text : cfg.textMode;
                 const textColor = mode === 'black' || mode === 'dark' ? '#111827' : (mode === 'white' ? '#ffffff' : color);
                 const light = (mode === 'white');
-                return `<div data-ae-lab="1" style="position:absolute;left:${cfg.offX}px;top:${cfg.offY}px;transform:translateY(-50%);font-family:'${cfg.font}',sans-serif;font-size:${cfg.size}px;font-weight:500;color:${textColor};${st.css(color, light)}white-space:nowrap;pointer-events:none;line-height:1.3;"><span style="font-weight:600;">${escapeHtml(name)}</span>${cfg.showDesc && desc ? `<br><span style="font-size:${Math.max(8, cfg.size - 3)}px;font-weight:400;opacity:0.8;">${escapeHtml(desc)}</span>` : ''}</div>`;
+                return `<div data-ae-lab="1"${centered ? ' data-ae-centered="1"' : ''} style="position:absolute;left:${centered ? 0 : cfg.offX}px;top:${centered ? 0 : cfg.offY}px;transform:${centered ? 'translate(-50%,-50%);text-align:center' : 'translateY(-50%)'};font-family:'${cfg.font}',sans-serif;font-size:${cfg.size}px;font-weight:500;color:${textColor};${st.css(color, light)}white-space:nowrap;pointer-events:none;line-height:1.3;"><span style="font-weight:600;">${escapeHtml(name)}</span>${showDesc && desc ? `<br><span style="font-size:${Math.max(8, cfg.size - 3)}px;font-weight:400;opacity:0.8;">${escapeHtml(desc)}</span>` : ''}</div>`;
             }
             let mapLabelGroup = null;
             const labelCache = new Map();      // node id -> { marker, sig, lat, lng }
@@ -3797,10 +3893,10 @@ document.head.appendChild(s);})();</script>
                         if (n.type === 'placemark' && n.meta.lat != null && n.labelVisible !== false) {
                             const hiddenInCluster = n.layer && drawnItems.isClustered && drawnItems.isClustered(n.layer) && !n.layer._map;
                             if (!hiddenInCluster) ll = [n.meta.lat, n.meta.lng];
-                        } else if ((n.type === 'path' || n.type === 'measure' || n.type === 'polygon' || n.type === 'measure-area') && n.meta.points && n.meta.points.length > 0 && n.pathLabelVisible !== false) {
-                            ll = n.meta.points[Math.floor(n.meta.points.length / 2)];
+                        } else if ((n.type === 'path' || n.type === 'measure' || n.type === 'polygon' || n.type === 'measure-area') && n.meta.points && n.meta.points.length > 0 && n.labelVisible !== false) {
+                            ll = pathMidpoint(n.meta.points, n.type === 'polygon' || n.type === 'measure-area');   // the middle of the path's length
                         }
-                        if (ll && bounds.contains(ll)) cand.push({ id: n.id, lat: ll[0], lng: ll[1], name: n.name, desc: n.meta.desc, color: n.meta.color || '#4d7c0f', kind: n.type === 'placemark' ? 'placemark' : 'path' });
+                        if (ll && bounds.contains(ll)) cand.push({ id: n.id, lat: ll[0], lng: ll[1], name: labelTextFor(n), desc: n.meta.desc, color: n.meta.color || '#4d7c0f', kind: n.type === 'placemark' ? 'placemark' : 'path', showDesc: n.labelDesc === true });
                         if (n.children) walk(n.children);
                     }
                 })(treeNodes);
@@ -3815,7 +3911,7 @@ document.head.appendChild(s);})();</script>
                 const keep = new Set();
                 for (const c of use) {
                     keep.add(c.id);
-                    const sig = [cfg.style, cfg.textMode, cfg.size, cfg.font, cfg.offX, cfg.offY, cfg.showDesc ? 1 : 0, c.color, c.name, c.desc || ''].join('\u0001');
+                    const sig = [cfg.style, cfg.textMode, cfg.size, cfg.font, cfg.offX, cfg.offY, c.showDesc ? 1 : 0, c.kind, c.color, c.name, c.desc || ''].join('\u0001');
                     const ent = labelCache.get(c.id);
                     if (ent && ent.sig === sig) {
                         if (ent.lat !== c.lat || ent.lng !== c.lng) { ent.marker.setLatLng([c.lat, c.lng]); ent.lat = c.lat; ent.lng = c.lng; }
@@ -3823,7 +3919,7 @@ document.head.appendChild(s);})();</script>
                         continue;
                     }
                     if (ent) mapLabelGroup.removeLayer(ent.marker);
-                    const inner = `<div style="position:relative;width:0;height:0;overflow:visible;">${buildMapLabelHtml(c.name, c.desc, c.color, cfg)}</div>`;
+                    const inner = `<div style="position:relative;width:0;height:0;overflow:visible;">${buildMapLabelHtml(c.name, c.desc, c.color, cfg, c.showDesc, c.kind === 'path')}</div>`;
                     const marker = L.marker([c.lat, c.lng], {
                         icon: L.divIcon({ className: '', html: inner, iconSize: [0, 0], iconAnchor: [0, 0] }),
                         interactive: false, zIndexOffset: 500, keyboard: false
@@ -3900,12 +3996,13 @@ document.head.appendChild(s);})();</script>
                     const el = ent.marker && ent.marker.getElement && ent.marker.getElement();
                     const lab = el && el.querySelector('[data-ae-lab]');
                     if (!lab) return;
-                    lab.style.left = cfg.offX + 'px'; lab.style.top = cfg.offY + 'px';          // back to the plain position
+                    const centred = ent.kind !== 'placemark';
+                    if (!centred) { lab.style.left = cfg.offX + 'px'; lab.style.top = cfg.offY + 'px'; }          // back to the plain position
                     const old = el.querySelector('.ae-leader'); if (old) old.remove();
                     const p = map.latLngToContainerPoint([ent.lat, ent.lng]);
                     const w = lab.offsetWidth, h = lab.offsetHeight;
                     if (ent.kind === 'placemark') { items.push({ id, x: p.x, y: p.y, w, h }); labs.push({ id, lab, el }); }
-                    else obstacles.push({ x: p.x + cfg.offX, y: p.y + cfg.offY - h / 2, w, h });      // path labels stay where they are, others avoid them
+                    else obstacles.push({ x: p.x - w / 2, y: p.y - h / 2, w, h });      // path labels sit centred over the path and stay put; marker labels avoid them
                 });
                 if (!items.length) return;
                 const size = map.getSize();
@@ -4100,12 +4197,6 @@ document.head.appendChild(s);})();</script>
                     </div>
                 `);
                 rows.push(`
-                    <div class="fp-row">
-                        <span>Map labels</span>
-                        <button class="toggle-switch-sm ${FLAGS.showMapLabels ? 'on' : ''}" id="opts-map-labels" aria-pressed="${FLAGS.showMapLabels}"></button>
-                    </div>
-                `);
-                rows.push(`
                     <div class="fp-row" style="cursor:pointer;" id="opts-map-labels-config">
                         <span style="color:var(--accent);font-size:0.72rem;"><i class="fas fa-sliders"></i> Label settings…</span>
                     </div>
@@ -4115,17 +4206,12 @@ document.head.appendChild(s);})();</script>
                 if (t) t.addEventListener('click', () => {
                     FLAGS.twoLineRows = !FLAGS.twoLineRows; saveFlags();
                     renderTree();
+                    renderOptsPopover();          // redraw the switch itself
                 });
                 const vc = optsPopover.querySelector('#opts-vcrumbs');
                 if (vc) vc.addEventListener('click', () => {
                     FLAGS.verticalCrumbs = !FLAGS.verticalCrumbs; saveFlags();
                     renderBreadcrumb();
-                    renderOptsPopover();
-                });
-                const ml = optsPopover.querySelector('#opts-map-labels');
-                if (ml) ml.addEventListener('click', () => {
-                    FLAGS.showMapLabels = !FLAGS.showMapLabels; saveFlags();
-                    updateMapLabels();
                     renderOptsPopover();
                 });
                 const mlc = optsPopover.querySelector('#opts-map-labels-config');
@@ -4197,12 +4283,6 @@ document.head.appendChild(s);})();</script>
                             </select>
                         </div>
                     </div>
-                    <div style="margin-bottom:16px;">
-                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-                            <input type="checkbox" id="ml-show-desc" ${FLAGS.mapLabelShowDesc ? 'checked' : ''}>
-                            Show description under name
-                        </label>
-                    </div>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
                         <div>
                             <label>Font size (px)</label>
@@ -4256,15 +4336,14 @@ document.head.appendChild(s);})();</script>
                     size: parseInt(document.getElementById('ml-size').value) || 12,
                     font: document.getElementById('ml-font').value || 'Inter',
                     offX: parseInt(document.getElementById('ml-offset-x').value) || 0,
-                    offY: parseInt(document.getElementById('ml-offset-y').value) || 0,
-                    showDesc: document.getElementById('ml-show-desc').checked
+                    offY: parseInt(document.getElementById('ml-offset-y').value) || 0
                 });
                 const _updatePreview = () => {
                     const c = _readCfg();
                     ensureLabelFont(c.font);
-                    document.getElementById('ml-preview-label').innerHTML = buildMapLabelHtml('Site name', 'Description text', '#4d7c0f', c);
+                    document.getElementById('ml-preview-label').innerHTML = buildMapLabelHtml('Site name', 'Description text', '#4d7c0f', c, true);
                 };
-                ['ml-style', 'ml-textcolor', 'ml-size', 'ml-font', 'ml-offset-x', 'ml-offset-y', 'ml-show-desc'].forEach(id => {
+                ['ml-style', 'ml-textcolor', 'ml-size', 'ml-font', 'ml-offset-x', 'ml-offset-y'].forEach(id => {
                     const el = document.getElementById(id);
                     el.addEventListener('input', _updatePreview);
                     el.addEventListener('change', _updatePreview);
@@ -4277,7 +4356,6 @@ document.head.appendChild(s);})();</script>
                     FLAGS.mapLabelFont = document.getElementById('ml-font').value || 'Inter';
                     FLAGS.mapLabelOffsetX = parseInt(document.getElementById('ml-offset-x').value) || 0;
                     FLAGS.mapLabelOffsetY = parseInt(document.getElementById('ml-offset-y').value) || 0;
-                    FLAGS.mapLabelShowDesc = document.getElementById('ml-show-desc').checked;
                     let zmin = parseInt(document.getElementById('ml-min-zoom').value, 10), zmax = parseInt(document.getElementById('ml-max-zoom').value, 10);
                     zmin = isNaN(zmin) ? 0 : Math.max(0, Math.min(25, zmin));
                     zmax = isNaN(zmax) ? 25 : Math.max(0, Math.min(25, zmax));
@@ -4797,7 +4875,7 @@ document.head.appendChild(s);})();</script>
                 } else if (node.type === 'los') {
                     iconFa = 'fa-satellite-dish'; iconColor = node.meta.color || '#ea580c';
                 } else {
-                    iconFa = TYPE_ICONS[node.type] || 'fa-circle';
+                    iconFa = (node.meta && node.meta.route) ? 'fa-car-side' : (TYPE_ICONS[node.type] || 'fa-circle');
                     iconColor = node.meta && node.meta.color ? node.meta.color : '';
                 }
                 icon.innerHTML = iconGlyphHTML(iconFa, iconColor);
@@ -5305,9 +5383,11 @@ document.head.appendChild(s);})();</script>
                     tools.push({ label: 'Link profile', icon: 'fa-chart-area', action: () => openLOSProfile(node) });
                 }
                 if (isShape && node.meta.points) {
+                    if (node.meta.route) tools.push({ label: 'Recalculate route', icon: 'fa-rotate', action: () => { if (guardLocked(node, 'recalculate it')) routeRecalc(node, { force: true, delay: 0, toast: true }); } });
                     tools.push({ label: 'Path profile', icon: 'fa-chart-area', action: () => openProfilePanel(node) });
                     tools.push({ label: 'Reverse direction', icon: 'fa-right-left', action: async () => {
                         if (!guardLocked(node, 'reverse it')) return;
+                        if (node.meta.route) { routeSwapEnds(node); return; }
                         node.meta.points = node.meta.points.slice().reverse();
                         if (node.layer) node.layer.setLatLngs(node.meta.points);
                         renderTree();
@@ -5495,6 +5575,275 @@ document.head.appendChild(s);})();</script>
             document.addEventListener('mousedown', (e) => { if (!ctxMenu.contains(e.target)) hideContextMenu(); }, true);
             map.on('mousedown click dragstart zoomstart', hideContextMenu);
 
+            // ==================== ROUTES (Measure > Route: a road route between two points) ====================
+            // A route is a node of type 'measure' whose meta.route = { a:[lat,lng], b:[lat,lng], km, sec, source:'osrm'|'estimate', status, fetchedAt, summary, autoName }.
+            // meta.points holds the road geometry (or just [a, b]). The two ends are draggable handles; when one moves, the route is worked out again.
+            // The service is OSRM on routing.openstreetmap.de (no live traffic, 1 request a second, light use). FAIL-SAFE: the answer is saved on the item and in a
+            // local cache (so a route is only fetched once), requests are spaced out, time out, stop for a minute after repeated failures, and whenever the
+            // service cannot answer the item shows a straight-line estimate (80 km/h) drawn dashed and says so.
+            /* ROUTE-PURE:START */
+            const ROUTE_SERVICE = { name: 'OSRM (routing.openstreetmap.de, FOSSGIS)', base: 'https://routing.openstreetmap.de', server: 'routed-car', gapMs: 1100, timeoutMs: 15000,
+                speedKmh: 80, maxFails: 3, pauseMs: 60000, cacheMax: 200, cacheBytes: 1500000, simplifyM: 2, connectorM: 10 };
+            function routeHaversineKm(a, b) {
+                const R = 6371, rad = d => d * Math.PI / 180;
+                const h = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
+                return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+            }
+            function routeEstimate(a, b) { const km = routeHaversineKm(a, b); return { km, sec: km / ROUTE_SERVICE.speedKmh * 3600, geometry: null, snapM: 0, source: 'estimate' }; }
+            // 1.8.0: OSRM snaps each end to the nearest road, so the road line can start and stop short of A and B. The road geometry's first and last points ARE the snapped
+            // points, so the gaps come from the saved geometry (no extra cache fields). Returns up to two { end:'a'|'b', from:[lat,lng] (A or B), to:[lat,lng] (road), m } over minM metres.
+            function routeConnectors(a, b, geometry, minM) {
+                const out = [];
+                if (!a || !b || !geometry || geometry.length < 2) return out;
+                const lim = minM == null ? ROUTE_SERVICE.connectorM : minM, g0 = geometry[0], g1 = geometry[geometry.length - 1];
+                const m0 = routeHaversineKm(a, g0) * 1000, m1 = routeHaversineKm(b, g1) * 1000;
+                if (m0 > lim) out.push({ end: 'a', from: a, to: g0, m: m0 });
+                if (m1 > lim) out.push({ end: 'b', from: b, to: g1, m: m1 });
+                return out;
+            }
+            function routeUrl(a, b) { return ROUTE_SERVICE.base + '/' + ROUTE_SERVICE.server + '/route/v1/driving/' + a[1] + ',' + a[0] + ';' + b[1] + ',' + b[0] + '?overview=full&geometries=geojson'; }
+            function routeParse(data) {                 // OSRM answer -> { km, sec, geometry:[[lat,lng]], snapM, source }, or an Error (noRoute = the points simply have no road between them)
+                if (!data || data.code !== 'Ok' || !data.routes || !data.routes[0] || !data.routes[0].geometry) {
+                    const e = new Error('Route not available'); e.noRoute = !!(data && (data.code === 'NoRoute' || data.code === 'NoSegment')); throw e;
+                }
+                const r = data.routes[0], snapM = Math.max(0, ...(data.waypoints || []).map(w => w.distance || 0));
+                return { km: r.distance / 1000, sec: r.duration, geometry: r.geometry.coordinates.map(c => [c[1], c[0]]), snapM, source: 'osrm' };
+            }
+            function routeSimplify(pts, tolM) {         // Douglas-Peucker, keeps both ends: a saved route stays small
+                const n = pts.length; if (n < 3) return pts.slice();
+                const k = Math.cos(pts[0][0] * Math.PI / 180), M = 111320, X = i => pts[i][1] * M * k, Y = i => pts[i][0] * M;
+                const keep = new Uint8Array(n); keep[0] = keep[n - 1] = 1;
+                const stack = [[0, n - 1]];
+                while (stack.length) {
+                    const [s, e] = stack.pop(); let dmax = 0, idx = -1;
+                    const x1 = X(s), y1 = Y(s), dx = X(e) - x1, dy = Y(e) - y1, l2 = dx * dx + dy * dy;
+                    for (let i = s + 1; i < e; i++) {
+                        let d;
+                        if (l2 === 0) d = Math.hypot(X(i) - x1, Y(i) - y1);
+                        else { const t = Math.max(0, Math.min(1, ((X(i) - x1) * dx + (Y(i) - y1) * dy) / l2)); d = Math.hypot(X(i) - (x1 + t * dx), Y(i) - (y1 + t * dy)); }
+                        if (d > dmax) { dmax = d; idx = i; }
+                    }
+                    if (dmax > tolM && idx > 0) { keep[idx] = 1; stack.push([s, idx], [idx, e]); }
+                }
+                return pts.filter((_, i) => keep[i]);
+            }
+            function routeKey(a, b) { const f = v => (+v).toFixed(5); return 'car|' + f(a[0]) + ',' + f(a[1]) + '|' + f(b[0]) + ',' + f(b[1]); }     // ~1 m
+            function routeCacheNew() { return { order: [], map: {} }; }
+            function routeCacheGet(c, key) {            // a hit also becomes the newest entry
+                const e = c.map[key]; if (!e) return null;
+                const i = c.order.indexOf(key); if (i >= 0) { c.order.splice(i, 1); c.order.push(key); }
+                return e;
+            }
+            function routeCachePut(c, key, entry, maxN, maxBytes) {   // oldest entries go first when the count or the size is over its cap
+                const i = c.order.indexOf(key); if (i >= 0) c.order.splice(i, 1);
+                c.map[key] = entry; c.order.push(key);
+                const size = () => c.order.reduce((s, k) => s + JSON.stringify(c.map[k]).length, 0);
+                while (c.order.length > 1 && (c.order.length > maxN || size() > maxBytes)) delete c.map[c.order.shift()];
+                return c;
+            }
+            function routeBreakerOpen(b, now) { return b.until > now; }
+            function routeBreakerFail(b, now) { b.fails++; if (b.fails >= ROUTE_SERVICE.maxFails) { b.until = now + ROUTE_SERVICE.pauseMs; b.fails = 0; } }
+            function routeBreakerOk(b) { b.fails = 0; b.until = 0; }
+            function routeFmtTime(sec) { const m = Math.round(sec / 60); if (m < 1) return '<1 min'; const h = Math.floor(m / 60); return h ? h + ' h ' + (m % 60) + ' min' : m + ' min'; }
+            function routeSummary(r, fmtDist) {         // the text used in labels and names: "12.3 km · 9 min", or an honest estimate
+                const d = fmtDist(r.km * 1000), t = routeFmtTime(r.sec);
+                return r.source === 'osrm' ? d + ' \u00b7 ' + t : '\u2248' + d + ' \u00b7 ~' + t + ' (straight line)';
+            }
+            const ROUTE_STATUS_TEXT = { ok: 'Road route from the routing service', saved: 'Road route (saved on this device)', pending: 'Calculating\u2026', failed: 'The routing service did not answer',
+                paused: 'The routing service is paused after repeated errors', offline: 'No internet connection', off: 'Online route lookups are switched off in Settings', noroute: 'No road route between these points' };
+            /* ROUTE-PURE:END */
+
+            const routeSvc = { cache: routeCacheNew(), breaker: { fails: 0, until: 0 }, lastReq: 0, inflight: new Map(), timers: new Map(), seq: new Map(), attributed: false };
+            try { const raw = localStorage.getItem('ae.routeCache'); const o = raw && JSON.parse(raw); if (o && Array.isArray(o.order) && o.map) routeSvc.cache = o; } catch (e) {}
+            function routeCacheSave() {
+                for (let i = 0; i < 3; i++) {
+                    try { localStorage.setItem('ae.routeCache', JSON.stringify(routeSvc.cache)); return; }
+                    catch (e) { const half = Math.floor(routeSvc.cache.order.length / 2); routeSvc.cache.order.splice(0, Math.max(1, half)).forEach(k => delete routeSvc.cache.map[k]); }   // storage full: drop the oldest half
+                }
+            }
+            function routeCacheInfo() { const n = routeSvc.cache.order.length; let bytes = 0; try { bytes = JSON.stringify(routeSvc.cache).length; } catch (e) {} return { n, bytes }; }
+            function routeCacheClear() { routeSvc.cache = routeCacheNew(); try { localStorage.removeItem('ae.routeCache'); } catch (e) {} }
+            async function routeFetch(a, b, signal) {   // one request, spaced at least gapMs after the previous one, with a timeout
+                const slot = Math.max(Date.now(), routeSvc.lastReq + ROUTE_SERVICE.gapMs); routeSvc.lastReq = slot;
+                const wait = slot - Date.now(); if (wait > 0) await new Promise(r => setTimeout(r, wait));
+                if (signal && signal.aborted) { const e = new Error('cancelled'); e.name = 'AbortError'; throw e; }
+                const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), ROUTE_SERVICE.timeoutMs);
+                if (signal) signal.addEventListener('abort', () => ctrl.abort());
+                try { const resp = await fetch(routeUrl(a, b), { signal: ctrl.signal }); return routeParse(await resp.json()); }
+                finally { clearTimeout(timer); }
+            }
+            // Always returns something usable: a saved or fresh road route, or a straight-line estimate with the reason in `status`.
+            async function routeSolve(a, b, opts) {
+                opts = opts || {};
+                const est = (status) => Object.assign(routeEstimate(a, b), { status });
+                const key = routeKey(a, b);
+                if (!opts.force) { const hit = routeCacheGet(routeSvc.cache, key); if (hit) return Object.assign({}, hit, { status: 'saved' }); }
+                if (!FLAGS.routeOnline) return est('off');
+                if (typeof navigator !== 'undefined' && navigator.onLine === false) return est('offline');
+                if (routeBreakerOpen(routeSvc.breaker, Date.now())) return est('paused');
+                try {
+                    const r = await routeFetch(a, b, opts.signal);
+                    routeBreakerOk(routeSvc.breaker);
+                    r.geometry = routeSimplify(r.geometry, ROUTE_SERVICE.simplifyM); r.fetchedAt = Date.now();
+                    routeCachePut(routeSvc.cache, key, { km: r.km, sec: r.sec, geometry: r.geometry, snapM: r.snapM, source: 'osrm', fetchedAt: r.fetchedAt }, ROUTE_SERVICE.cacheMax, ROUTE_SERVICE.cacheBytes);
+                    routeCacheSave();
+                    return Object.assign(r, { status: 'ok' });
+                } catch (e) {
+                    if (opts.signal && opts.signal.aborted) throw e;               // superseded by a newer move: say nothing
+                    if (e && e.noRoute) return est('noroute');
+                    routeBreakerFail(routeSvc.breaker, Date.now());
+                    return est('failed');
+                }
+            }
+            // EGG-HOOK route: lets the optional car egg (./car-egg/) hear that a route was created or changed, read a route's path, and ask for one road
+            // lookup. Nothing here runs unless an egg registered a listener. Lookups are never saved and never touch the saved-route cache or the failure breaker.
+            const eggRouteListeners = [];
+            function eggRouteNotify(node) {
+                if (!eggRouteListeners.length) return;
+                const R = node.meta && node.meta.route; if (!R) return;
+                const info = { id: node.id, name: node.name, source: R.source, status: R.status, path: node.meta.points };
+                eggRouteListeners.forEach((cb) => { try { cb(info); } catch (e) {} });
+            }
+            function eggRouteInfo(id) {
+                const n = findNode(id), R = n && n.meta && n.meta.route; if (!n || !R || !n.layer) return null;
+                return { id: n.id, name: n.name, source: R.source, path: n.meta.points, visible: drawnItems.hasLayer(n.layer) };
+            }
+            async function eggLookupRoad(a, b) {      // a, b = [lat, lng]; the road as [[lat, lng], ...], or null (switched off, offline, paused, or no road)
+                if (!FLAGS.routeOnline || (typeof navigator !== 'undefined' && navigator.onLine === false) || routeBreakerOpen(routeSvc.breaker, Date.now())) return null;
+                try { const r = await routeFetch(a, b); return r.geometry; } catch (e) { return null; }
+            }
+            function routePopupHtml(node) {
+                const R = node.meta.route, est = R.source !== 'osrm';
+                return '<b>' + escapeHtml(node.name) + '</b><br>' + escapeHtml(R.summary || '') + '<br><small>' + escapeHtml(est ? 'Estimate: ' + (ROUTE_STATUS_TEXT[R.status] || 'straight line') : 'Road route, OpenStreetMap data via OSRM, no live traffic') + '</small>';
+            }
+            function routeLayerStyle(node) { return { color: node.meta.color || '#2563eb', weight: node.meta.lineThickness || 4, dashArray: node.meta.route && node.meta.route.source !== 'osrm' ? '6,6' : null }; }
+            function routeSetAttribution() { if (!routeSvc.attributed) { routeSvc.attributed = true; try { map.attributionControl.addAttribution('Routing: OSRM / FOSSGIS'); } catch (e) {} } }
+            // put a result on the item: numbers, geometry, line style, name (while it is still the automatic one), popup, labels
+            function routeApplyResult(node, res) {
+                const R = node.meta.route; if (!R) return;
+                const prev = R.autoName;
+                R.km = res.km; R.sec = res.sec; R.source = res.source; R.status = res.status; R.snapM = res.snapM || 0; if (res.fetchedAt) R.fetchedAt = res.fetchedAt;
+                node.meta.points = res.geometry && res.geometry.length >= 2 ? res.geometry : [R.a, R.b];
+                node.meta.distance = res.km * 1000;
+                R.summary = routeSummary(res, formatDistance); R.autoName = 'Route: ' + R.summary;
+                if (!node.name || node.name === prev || node.name === 'Route: calculating\u2026') node.name = R.autoName;
+                if (node.layer) { node.layer.setLatLngs(node.meta.points); node.layer.setStyle(routeLayerStyle(node)); if (node.layer.getPopup && node.layer.getPopup()) node.layer.setPopupContent(routePopupHtml(node)); else node.layer.bindPopup(routePopupHtml(node)); }
+                if (res.source === 'osrm') routeSetAttribution();
+                updateMapLabels(); refreshRouteBlock(); try { syncRouteConnectors(); } catch (e) {}
+                try { eggRouteNotify(node); } catch (e) {}      // EGG-HOOK route
+                if (editorState && editorState.node === node) { const nm = document.getElementById('ed-name'); if (nm && document.activeElement !== nm && node.name === R.autoName) nm.value = node.name; }
+            }
+            // work the route out again (after the ends moved, a Recalculate, or when it is created). The line follows the ends at once; the road route replaces it when it arrives.
+            function routeRecalc(node, opts) {
+                opts = opts || {};
+                const R = node.meta && node.meta.route; if (!R) return;
+                const id = node.id, seq = (routeSvc.seq.get(id) || 0) + 1; routeSvc.seq.set(id, seq);
+                clearTimeout(routeSvc.timers.get(id)); const old = routeSvc.inflight.get(id); if (old) old.abort();
+                routeApplyResult(node, Object.assign(routeEstimate(R.a, R.b), { status: 'pending', fetchedAt: R.fetchedAt }));
+                renderTree();
+                routeSvc.timers.set(id, setTimeout(async () => {
+                    const ctrl = new AbortController(); routeSvc.inflight.set(id, ctrl);
+                    let res;
+                    try { res = await routeSolve(R.a, R.b, { force: !!opts.force, signal: ctrl.signal }); } catch (e) { return; }
+                    finally { if (routeSvc.inflight.get(id) === ctrl) routeSvc.inflight.delete(id); }
+                    if (routeSvc.seq.get(id) !== seq || !findNode(id)) return;          // a newer move, or the item is gone
+                    routeApplyResult(node, res); renderTree();
+                    await persistTreeNow();
+                    if (opts.toast) showToast(res.source === 'osrm' ? 'Route: ' + R.summary : (ROUTE_STATUS_TEXT[res.status] || 'Route estimated') + ' \u2014 showing a straight-line estimate', res.source === 'osrm' ? 'fa-route' : 'fa-triangle-exclamation');
+                }, opts.delay == null ? 600 : opts.delay));
+            }
+            function routeSwapEnds(node) { const R = node.meta.route; if (!R || !guardLocked(node, 'change it')) return; const t = R.a; R.a = R.b; R.b = t; routeRecalc(node, { delay: 0, toast: true }); }
+            // draggable A and B handles for the selected (or edited) route
+            const routeHandles = L.layerGroup().addTo(map); let _rhKey = '', _rhDragging = false, _rhDragId = null;
+            // Dashed connectors (1.8.0): a thin dashed line from A to where the road starts and from where it ends to B. They belong to the route item (shown only while its line is on the map,
+            // hidden while an end is being dragged, rebuilt only when they change) but are NOT part of its geometry: not in meta.points, exports, the path CSV, the profile, or the distance and time.
+            const routeConn = L.layerGroup().addTo(map), _rcState = new Map();
+            function syncRouteConnectors() {
+                const want = new Map();
+                (function walk(list) {
+                    for (const n of list || []) {
+                        if (n.children) walk(n.children);
+                        const R = n.meta && n.meta.route;
+                        if (!R || R.source !== 'osrm' || !n.layer || !drawnItems.hasLayer(n.layer) || n.id === _rhDragId) continue;
+                        const segs = routeConnectors(R.a, R.b, n.meta.points);
+                        if (segs.length) want.set(n.id, { segs, color: n.meta.color || '#2563eb', key: JSON.stringify([segs.map(g => [g.from, g.to]), n.meta.color || null]) });
+                    }
+                })(treeNodes);
+                for (const [id, st] of Array.from(_rcState)) if (!want.has(id) || want.get(id).key !== st.key) { routeConn.removeLayer(st.group); _rcState.delete(id); }
+                for (const [id, w] of want) {
+                    if (_rcState.has(id)) continue;
+                    const g = L.layerGroup(w.segs.map(sg => L.polyline([sg.from, sg.to], { color: w.color, weight: 2, opacity: .8, dashArray: '2,6', interactive: false })));
+                    routeConn.addLayer(g); _rcState.set(id, { group: g, key: w.key });
+                }
+            }
+            function routeHandleIcon(letter) { return L.divIcon({ className: 'route-handle', html: '<span>' + letter + '</span>', iconSize: [26, 26], iconAnchor: [13, 13] }); }
+            function syncRouteHandles() {
+                if (_rhDragging) return;
+                let node = null;
+                const id = (editorState && !editorState.isBulkSelection && editorState.node) ? editorState.node.id : selectedNodeId;
+                if (id && multiSelection.size <= 1) { const n = findNode(id); if (n && n.meta && n.meta.route && n.visible !== false) node = n; }
+                const key = node ? node.id + '|' + node.meta.route.a + '|' + node.meta.route.b + '|' + (node.locked === true) : '';
+                if (key === _rhKey) return;
+                _rhKey = key; routeHandles.clearLayers();
+                if (!node) return;
+                const R = node.meta.route;
+                [['a', 'A', 'Start'], ['b', 'B', 'End']].forEach(([k, letter, word]) => {
+                    const m = L.marker(R[k], { icon: routeHandleIcon(letter), draggable: node.locked !== true, zIndexOffset: 6000, keyboard: false, title: word + (node.locked === true ? ' (locked)' : ' \u2014 drag to move; the route is worked out again') });
+                    m.on('dragstart', () => { _rhDragging = true; _rhDragId = node.id; try { syncRouteConnectors(); } catch (e) {} });
+                    m.on('drag', () => { const ll = m.getLatLng(); R[k] = [ll.lat, ll.lng]; if (node.layer) node.layer.setLatLngs([R.a, R.b]); });
+                    m.on('dragend', () => { _rhDragging = false; _rhDragId = null; _rhKey = node.id + '|' + R.a + '|' + R.b + '|' + (node.locked === true); routeRecalc(node, { toast: true }); });
+                    routeHandles.addLayer(m);
+                });
+            }
+            function buildRouteBlock(node) {
+                const R = node.meta.route, wrap = document.createElement('div');
+                wrap.className = 'ae-route';
+                const head = document.createElement('div'); head.className = 'editor-section-label'; head.textContent = 'Route'; wrap.appendChild(head);
+                const row = (k, v) => { const r = document.createElement('div'); r.className = 'route-row'; const a = document.createElement('span'); a.textContent = k; const b = document.createElement('b'); b.textContent = v; r.appendChild(a); r.appendChild(b); wrap.appendChild(r); };
+                const fmt = p => p[0].toFixed(6) + ', ' + p[1].toFixed(6);
+                const est = R.source !== 'osrm';
+                row('From (A)', fmt(R.a)); row('To (B)', fmt(R.b));
+                row('Distance', R.km == null ? '\u2014' : (est ? '\u2248' : '') + formatDistance(R.km * 1000));
+                row('Driving time', R.sec == null ? '\u2014' : (est ? '~' : '') + routeFmtTime(R.sec));
+                const st = document.createElement('div'); st.className = 'editor-hint route-status' + (est ? ' warn' : '');
+                let txt = est ? 'Straight-line estimate at ' + ROUTE_SERVICE.speedKmh + ' km/h. ' + (ROUTE_STATUS_TEXT[R.status] || '') + '.' : (ROUTE_STATUS_TEXT[R.status] || ROUTE_STATUS_TEXT.saved) + '.';
+                if (R.status === 'paused') txt += ' It is tried again in about ' + Math.max(1, Math.ceil((routeSvc.breaker.until - Date.now()) / 1000)) + ' s, or press Recalculate.';
+                if (!est) routeConnectors(R.a, R.b, node.meta.points).forEach(c => { txt += ' ' + (c.end === 'a' ? 'A' : 'B') + ' is ' + formatDistance(c.m) + ' from the nearest road, shown dashed, not in the distance or time.'; });
+                if (R.fetchedAt) txt += ' Saved on this device ' + new Date(R.fetchedAt).toLocaleString() + '; it is not fetched again unless an end moves.';
+                st.textContent = txt; wrap.appendChild(st);
+                const btns = document.createElement('div'); btns.className = 'route-btns';
+                const mk = (icon, label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-secondary'; b.innerHTML = '<i class="fas ' + icon + '"></i> '; b.appendChild(document.createTextNode(label)); b.addEventListener('click', fn); btns.appendChild(b); };
+                mk('fa-rotate', 'Recalculate', () => routeRecalc(node, { force: true, delay: 0, toast: true }));
+                mk('fa-right-left', 'Swap A and B', () => routeSwapEnds(node));
+                wrap.appendChild(btns);
+                const note = document.createElement('div'); note.className = 'editor-hint'; note.textContent = 'Road data \u00a9 OpenStreetMap contributors via OSRM (routing.openstreetmap.de). No live traffic. The two points are sent to that server once, then saved here.';
+                wrap.appendChild(note);
+                return wrap;
+            }
+            function refreshRouteBlock() {
+                if (!editorState || editorState.isBulkSelection || !editorState.node || !editorState.node.meta || !editorState.node.meta.route) return;
+                const old = editorBody.querySelector('.ae-route'); if (old) old.replaceWith(buildRouteBlock(editorState.node));
+            }
+            // the text drawn on the map: a route you renamed shows its name AND its time and distance
+            function labelTextFor(n) {
+                const R = n.meta && n.meta.route;
+                return R && R.summary && n.name !== R.autoName ? n.name + ' \u00b7 ' + R.summary : n.name;
+            }
+            // Draw tool: click the start, click the end
+            async function finishRoute() {
+                if (!drawState || drawState.type !== 'route' || drawState.points.length < 2) return;
+                const [p1, p2] = drawState.points;
+                if (drawState.tempLayer) { map.removeLayer(drawState.tempLayer); drawState.tempLayer = null; }
+                drawState = null; clearDrawModeUI(); setMapToolCursor(false, '*'); hideSnapPreview(); hideDrawStatus(); refreshSnapZoneMode();
+                const a = [p1.lat, p1.lng], b = [p2.lat, p2.lng], color = '#2563eb';
+                const line = L.polyline([a, b], { color, weight: 4, dashArray: '6,6' });
+                drawnItems.addLayer(line);
+                const n = createNode({ type: 'measure', name: 'Route: calculating\u2026', layer: line, meta: { route: { a, b, km: null, sec: null, source: 'estimate', status: 'pending' }, points: [a, b], distance: routeHaversineKm(a, b) * 1000, color, lineThickness: 4 } });
+                bindLayerFocus(n, line); attachLayerDrag(n, line); addCreatedNode(n);
+                showToast('Working out the route\u2026', 'fa-route');
+                routeRecalc(n, { delay: 0, toast: true });
+            }
+
             // ==================== COPY / PASTE ====================
             // Copies keep each item's own position (a paste lands exactly on the original: no offset, no snap), go into the current folder,
             // keep the name, and are always created unlocked. Supported: placemarks, paths, polygons and measurements.
@@ -5555,6 +5904,7 @@ document.head.appendChild(s);})();</script>
                 if (node.children) for (const c of node.children) _applyVisible(c, visible);
             }
             function _afterVisibilityChange() {
+                try { syncRouteConnectors(); } catch (e) {}
                 if (drawnItems.bringToFront) drawnItems.bringToFront();
                 updateMinimapDots();
                 updateMapLabels();
@@ -5598,7 +5948,7 @@ document.head.appendChild(s);})();</script>
                 const dead = new Set(all.map(n => n.id));
                 if (dead.has(selectedNodeId)) selectedNodeId = null;
                 dead.forEach(id => multiSelection.delete(id));
-                if (!opts.quiet) { updateMinimapDots(); updateMapLabels(); }
+                if (!opts.quiet) { updateMinimapDots(); updateMapLabels(); try { syncRouteConnectors(); } catch (e) {} }
             }
             async function archiveNode(node) {
                 if (!node) return;
@@ -5893,6 +6243,7 @@ document.head.appendChild(s);})();</script>
                         { group: 'Draw', icon: 'fa-draw-polygon', label: 'Add polygon', desc: 'Closed area', action: () => beginDraw('polygon') },
                         { group: 'Measure', icon: 'fa-ruler', label: 'Measure distance', desc: 'Multi-point measure', action: () => beginDraw('measure') },
                         { group: 'Measure', icon: 'fa-vector-square', label: 'Measure area', desc: 'Polygon area', action: () => beginDraw('measure-area') },
+                        { group: 'Measure', icon: 'fa-car-side', label: 'Route', desc: 'Road route, distance and driving time', action: () => beginDraw('route') },
                         { group: 'Link', icon: 'fa-satellite-dish', label: 'Add link', desc: 'Line-of-sight analysis from a point', action: () => beginLOS() },
                         { group: 'Photos', icon: 'fa-images', label: 'Photos', desc: photos.length ? photos.length + ' on the map · click to open the list' : 'Import geotagged photos', action: () => { if (photos.length) { const rb = document.getElementById('rail-photos'); if (rb) rb.click(); } else openPhotoImportDialog(); } },
                         { group: 'Clear', icon: 'fa-eraser', label: 'Clear all drawings', desc: 'Remove all objects', danger: true, action: () => clearAllDrawings() }
@@ -6305,6 +6656,13 @@ document.head.appendChild(s);})();</script>
                             rerenderSettings();
                         }
                     });
+                    box.appendChild(settingsHeading('Routes'));
+                    box.appendChild(perfToggleRow('Look up road routes online', 'Measure > Route asks the OSRM service (routing.openstreetmap.de) for the road route, distance and driving time between two points. The two points are sent to that server once; the answer is saved on this device. Off: straight-line estimates only.', 'routeOnline', async () => {}));
+                    { const ci = routeCacheInfo(), r = document.createElement('div'); r.className = 'static-item'; r.style.cursor = 'default';
+                      r.innerHTML = '<div class="static-item-icon"><i class="fas fa-database"></i></div><div class="static-item-body"><div class="static-item-label">Saved route data</div><div class="static-item-desc"></div><div style="margin-top:6px"><button class="btn btn-secondary" type="button">Clear saved routes</button></div></div>';
+                      r.querySelector('.static-item-desc').textContent = ci.n + (ci.n === 1 ? ' route' : ' routes') + ' saved on this device (' + Math.max(1, Math.round(ci.bytes / 1024)) + ' KB). Routes already on the map keep their own saved data.';
+                      r.querySelector('button').addEventListener('click', () => { routeCacheClear(); showToast('Saved route data cleared', 'fa-trash'); rerenderSettings(); });
+                      box.appendChild(r); }
                     box.appendChild(settingsHeading('Vertex handles'));
                     box.appendChild(perfToggleRow('Vertex handles: only those in view', 'When editing a long path, draw handles only for vertices on screen. Applies to paths at or above the vertex count below.', 'perfVertexCull', async () => { if (editorState && editorState.activeTab === 'vertices') openEditorPanel(editorState.node, 'vertices'); }));
                     if (FLAGS.perfVertexCull) {
@@ -6314,6 +6672,8 @@ document.head.appendChild(s);})();</script>
                 } else if (group === 'display') {
                     box.appendChild(settingsHeading('Zoom'));
                     box.appendChild(perfNumberRow('Maximum zoom level', 'How far you can zoom in, 10 to 25 (default 25). Imagery is stretched past its real detail (about level 19), so it gets softer; a lower limit keeps the map sharper.', 'mapMaxZoom', 10, 25, async () => applyMaxZoom()));
+                    box.appendChild(settingsHeading('Minimap'));
+                    box.appendChild(perfToggleRow('Show paths on the minimap', 'Draw paths, polygons and measurements as thin lines on the overview map. Off by default: the minimap shows markers only.', 'minimapPaths', async () => { updateMinimapDots(); }));
                     box.appendChild(settingsHeading('Placemarks and labels'));
                     box.appendChild(perfToggleRow('Only draw markers in view', 'Keeps off-screen placemark markers out of the page and brings them back as you pan. Big speed-up with thousands of placemarks.', 'perfMarkerCull', async (on) => { drawnItems.setCull(on); }));
                     box.appendChild(perfNumberRow('Max labels shown', 'Map labels are only built for placemarks in view; if more would show, the ones nearest the centre win (default 600)', 'mapLabelMax', 20, 5000, async () => { updateMapLabels(); }));
@@ -6460,6 +6820,162 @@ document.head.appendChild(s);})();</script>
                 }
             }
 
+            // ---- settings search (1.8.0): finds settings only, never map content, and never changes a value or runs an action ----
+            let ssSearching = false, ssResults = [], ssActive = 0, ssSavedScroll = 0, ssIndex = null, ssFlash = 0;
+            /* SETTINGSEARCH-PURE:START */
+            function ssFold(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+            function ssWords(q) { return ssFold(q).split(/\s+/).filter(Boolean); }
+            // every word must match somewhere; label beats keywords, options, category, section, help
+            function ssScore(e, words) {
+                if (!words.length) return 0;
+                const f = [[ssFold(e.label), 50], [ssFold(e.keywords), 30], [ssFold(e.options), 20], [ssFold(e.catLabel), 10], [ssFold(e.section), 8], [ssFold(e.help), 5]];
+                let total = 0;
+                for (const w of words) { const hit = f.find(x => x[0].includes(w)); if (!hit) return 0; total += hit[1]; }
+                const label = f[0][0], phrase = words.join(' ');
+                return total + (label === phrase ? 100 : label.startsWith(phrase) ? 50 : 0);
+            }
+            // ranked results, grouped by category (groups ordered by their best hit)
+            function ssRank(entries, query) {
+                const words = ssWords(query), hits = [];
+                if (!words.length) return { words, groups: [], results: [] };
+                entries.forEach((e, i) => { const sc = ssScore(e, words); if (sc > 0) hits.push({ e, sc, i }); });
+                hits.sort((a, b) => b.sc - a.sc || a.i - b.i);
+                const map = new Map();
+                hits.forEach(h => { if (!map.has(h.e.cat)) map.set(h.e.cat, []); map.get(h.e.cat).push(h.e); });
+                const groups = Array.from(map, ([cat, items]) => ({ cat, catLabel: items[0].catLabel, items }));
+                return { words, groups, results: [].concat(...groups.map(g => g.items)) };
+            }
+            // text split into [{t, hit}] so matched words can be marked (accent-insensitive)
+            function ssSegments(text, words) {
+                text = String(text == null ? '' : text);
+                const folded = ssFold(text);
+                if (folded.length !== text.length) return [{ t: text, hit: false }];
+                const marks = new Array(text.length).fill(false);
+                words.forEach(w => { const at = folded.indexOf(w); if (at >= 0) for (let k = at; k < at + w.length; k++) marks[k] = true; });
+                const out = [];
+                for (let k = 0; k < text.length; k++) { const last = out[out.length - 1]; if (last && last.hit === marks[k]) last.t += text[k]; else out.push({ t: text[k], hit: marks[k] }); }
+                return out;
+            }
+            /* SETTINGSEARCH-PURE:END */
+            // synonyms by folded label; rows are read from the real settings (buildSettingsGroup) so this list is the only thing to keep in step
+            const SS_KEYWORDS = {
+                'theme': 'dark light night mode colour color appearance system', 'snap to markers': 'magnet snapping attach draw edit', 'snap radius (px)': 'snapping distance pixels magnet',
+                'look up road routes online': 'route osrm directions driving internet offline network privacy', 'saved route data': 'route cache clear delete osrm',
+                'vertex handles: only those in view': 'vertices nodes points edit path performance cull', 'maximum zoom level': 'zoom in max closer imagery detail sharp',
+                'show paths on the minimap': 'overview map lines polygons measurements', 'only draw markers in view': 'cull performance placemarks speed',
+                'max labels shown': 'names text limit', 'declutter placemarks (google earth style)': 'overlap hide icons crowded', 'cluster placemarks': 'group numbered markers library',
+                'canvas rendering': 'svg speed reload draw paths', 'simplify paths when zoomed out': 'vertices tolerance speed fast', 'changelog': 'version history whats new release notes updates',
+                'clear view': 'hide all places heatmaps', 'clear map tile cache': 'memory tiles free', 'clear hgt data': 'terrain elevation delete tiles', 'clear places data': 'delete everything reset wipe erase'
+            };
+            // rows the real panels do not always draw: whole groups that are built from live data, and rows that only appear when another switch is on (found, never changed)
+            const SS_STATIC = [
+                { cat: 'storage', section: 'Storage', label: 'Browser storage', help: 'How much of this browser\u2019s storage the app uses, and when the warning appears.', keywords: 'quota space disk usage full measure' },
+                { cat: 'storage', section: 'Storage', label: 'What is using it', help: 'Terrain tiles, places and archive, saved images and everything else.', keywords: 'breakdown size terrain places' },
+                { cat: 'storage', section: 'Storage', label: 'Persistent storage', help: 'Ask the browser not to clear this site\u2019s data on its own.', keywords: 'persist evict delete low disk' },
+                { cat: 'storage', section: 'Storage', label: 'Map tile cache', help: 'Tiles kept in memory only. Clear tile cache empties it.', keywords: 'clear memory tiles' },
+                { cat: 'storage', section: 'Storage', label: 'Free up space', help: 'Review saved images, or clear HGT data, places or the tile cache.', keywords: 'clean delete space' },
+                { cat: 'saved', section: 'Saved images', label: 'Saved images', help: 'Icons and pictures you gave to markers. Remove one or all and the markers go back to the default pin.', keywords: 'icons pictures markers remove default pin' },
+                { cat: 'display', section: 'Placemarks and labels', label: 'Max icons drawn at once', at: 'Declutter placemarks (Google Earth style)', help: 'Render cap for placemark icons. Shown when \u201cDeclutter placemarks\u201d is on.', keywords: 'declutter cap limit' },
+                { cat: 'display', section: 'Placemarks and labels', label: 'Cluster radius (px)', at: 'Cluster placemarks', help: 'How close markers must be to group. Shown when \u201cCluster placemarks\u201d is on.', keywords: 'cluster group distance' },
+                { cat: 'display', section: 'Placemarks and labels', label: 'Stop clustering at zoom', at: 'Cluster placemarks', help: 'Zoom at which every placemark shows individually. Shown when \u201cCluster placemarks\u201d is on.', keywords: 'cluster group zoom' },
+                { cat: 'editing', section: 'Vertex handles', label: 'Apply to paths with at least (vertices)', at: 'Vertex handles: only those in view', help: 'Shorter paths always show every handle. Shown when \u201cVertex handles: only those in view\u201d is on.', keywords: 'vertices handles cull' },
+                { cat: 'editing', section: 'Vertex handles', label: 'Max handles in view', at: 'Vertex handles: only those in view', help: 'If more would show, none are drawn until you zoom in. Shown when \u201cVertex handles: only those in view\u201d is on.', keywords: 'vertices handles limit' },
+                { cat: 'performance', section: 'Performance', label: 'Simplify tolerance (px)', at: 'Simplify paths when zoomed out', help: 'Strongest simplification. Shown when \u201cSimplify paths when zoomed out\u201d is on.', keywords: 'simplify tolerance pixels' },
+                { cat: 'performance', section: 'Performance', label: 'Vertex budget', at: 'Simplify paths when zoomed out', help: 'Vertices in view at which simplification is full strength. Shown when \u201cSimplify paths when zoomed out\u201d is on.', keywords: 'simplify budget vertices' }
+            ];
+            const ssText = (el, sel) => { const x = el.querySelector(sel); return x ? x.textContent.replace(/\s+/g, ' ').trim() : ''; };
+            // reads each category's real rows into a detached box (labels and help text only, never values or controls' state)
+            function buildSettingsIndex() {
+                const out = [], seen = new Set();
+                const add = (g, section, label, help, extra) => {
+                    if (!g || !label) return;
+                    const k = g.key + '|' + ssFold(label); if (seen.has(k)) return; seen.add(k);
+                    const kw = SS_KEYWORDS[ssFold(label)] || (/^export\b/i.test(label) ? 'download save backup file' : '');
+                    out.push(Object.assign({ cat: g.key, catLabel: g.label, section: section || '', label, help: help || '', keywords: kw, options: '', rowLabel: label }, extra || {}));
+                };
+                SETTINGS_GROUPS.forEach(g => {
+                    if (g.key === 'storage' || g.key === 'saved') return;
+                    const box = document.createElement('div');
+                    try { buildSettingsGroup(g.key, box); } catch (err) { return; }
+                    let section = '';
+                    Array.from(box.children).forEach(el => {
+                        if (el.classList.contains('static-heading')) section = el.textContent.trim();
+                        else if (el.classList.contains('toggle-row')) add(g, section, ssText(el, '.toggle-label-main'), ssText(el, '.toggle-label-sub'));
+                        else if (el.classList.contains('static-item')) add(g, section, ssText(el, '.static-item-label'), ssText(el, '.static-item-desc'));
+                        else if (el.classList.contains('seg')) add(g, section, el.getAttribute('aria-label') || section, 'Choose System, Light or Dark colours for the app.', { options: Array.from(el.querySelectorAll('button')).map(b => b.textContent.trim()).join(' ') });
+                    });
+                });
+                SS_STATIC.forEach(st => add(SETTINGS_GROUPS.find(g => g.key === st.cat), st.section, st.label, st.help, { keywords: st.keywords, rowLabel: st.at || st.label }));
+                return out;
+            }
+            function ssFindRow(label) {
+                const want = ssFold(label);
+                for (const el of settingsBox.querySelectorAll('.toggle-row, .static-item, .seg, .st-card, .sv-bar')) {
+                    const t = ssText(el, '.toggle-label-main') || ssText(el, '.static-item-label') || ssText(el, '.st-head b') || (el.classList.contains('seg') ? el.getAttribute('aria-label') : '') || (el.classList.contains('sv-bar') ? 'Saved images' : '');
+                    if (ssFold(t) === want) return el;
+                }
+                return null;
+            }
+            const ssInput = document.getElementById('settings-query'), ssClear = document.getElementById('settings-clear'), ssList = document.getElementById('settings-results'), ssStatus = document.getElementById('settings-status');
+            // leave search mode without drawing a category (callers draw one)
+            function ssClearUI() {
+                ssInput.value = ''; ssClear.hidden = true; ssList.hidden = true; ssList.replaceChildren(); ssStatus.textContent = '';
+                ssResults = []; ssInput.setAttribute('aria-expanded', 'false'); ssInput.removeAttribute('aria-activedescendant');
+                settingsNav.querySelectorAll('.settings-nav-btn').forEach(b => b.removeAttribute('data-count'));
+                settingsBox.hidden = false; ssSearching = false;
+            }
+            function ssEnd(restore) {
+                const was = ssSearching; ssClearUI();
+                if (was) { renderSettingsGroup(false); if (restore) settingsPane.scrollTop = ssSavedScroll; }
+            }
+            function ssSelect(i) {
+                if (!ssResults.length) { ssInput.removeAttribute('aria-activedescendant'); return; }
+                ssActive = (i + ssResults.length) % ssResults.length;
+                ssList.querySelectorAll('[role="option"]').forEach(o => o.setAttribute('aria-selected', String(+o.dataset.index === ssActive)));
+                ssInput.setAttribute('aria-activedescendant', 'settings-result-' + ssActive);
+                const el = document.getElementById('settings-result-' + ssActive); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+            }
+            function ssRun() {
+                const q = ssInput.value; ssClear.hidden = !q;
+                if (!ssWords(q).length) { ssEnd(true); return; }
+                if (!ssSearching) { ssSavedScroll = settingsPane.scrollTop; ssSearching = true; }
+                if (!ssIndex) ssIndex = buildSettingsIndex();
+                const r = ssRank(ssIndex, q); ssResults = r.results;
+                const dup = new Set(), seenL = new Set(); r.results.forEach(e => { const k = ssFold(e.label); if (seenL.has(k)) dup.add(k); seenL.add(k); });
+                ssList.replaceChildren(...r.groups.map(g => {
+                    const grp = document.createElement('div'); grp.setAttribute('role', 'group'); grp.setAttribute('aria-label', g.catLabel);
+                    const h = document.createElement('div'); h.className = 'ss-group-title'; h.setAttribute('aria-hidden', 'true'); h.textContent = g.catLabel; grp.appendChild(h);
+                    g.items.forEach(e => {
+                        const i = r.results.indexOf(e), o = document.createElement('div');
+                        o.className = 'ss-result'; o.id = 'settings-result-' + i; o.dataset.index = i; o.setAttribute('role', 'option'); o.setAttribute('aria-selected', 'false');
+                        ssSegments(e.label, r.words).forEach(sg => { if (sg.hit) { const m = document.createElement('mark'); m.textContent = sg.t; o.appendChild(m); } else o.appendChild(document.createTextNode(sg.t)); });
+                        if (dup.has(ssFold(e.label)) && e.section) o.appendChild(document.createTextNode(' \u2014 ' + e.section));
+                        const sm = document.createElement('small'); sm.textContent = e.help; o.appendChild(sm);
+                        grp.appendChild(o);
+                    });
+                    return grp;
+                }));
+                settingsBox.hidden = true;
+                settingsNav.querySelectorAll('.settings-nav-btn').forEach(b => { const g = r.groups.find(x => x.cat === b.dataset.group); b.dataset.count = g ? g.items.length : 0; b.classList.remove('on'); b.removeAttribute('aria-current'); });
+                ssList.hidden = !r.results.length; ssInput.setAttribute('aria-expanded', String(r.results.length > 0));
+                const msg = r.results.length ? r.results.length + ' matching setting' + (r.results.length === 1 ? '' : 's') : 'No settings match \u201c' + q.trim() + '\u201d. Try another word.';
+                document.getElementById('settings-pane-title').textContent = 'Search results'; document.getElementById('settings-pane-sub').textContent = msg; ssStatus.textContent = msg;
+                settingsPane.scrollTop = 0; ssSelect(0);
+            }
+            // go to a setting: open its category, scroll, highlight for 2 s, focus its control. Nothing is clicked, toggled or run.
+            function ssJump(e) {
+                if (!e) return;
+                ssClearUI(); settingsGroup = e.cat; renderSettingsGroup(false);
+                const row = ssFindRow(e.rowLabel || e.label);
+                if (!row) { settingsPane.scrollTop = 0; return; }
+                settingsBox.querySelectorAll('.is-found').forEach(r => r.classList.remove('is-found'));
+                clearTimeout(ssFlash); row.classList.add('is-found'); ssFlash = setTimeout(() => row.classList.remove('is-found'), 2000);
+                let target = row.querySelector('input, select, textarea, button');
+                if (!target || target.disabled) { target = row; row.tabIndex = -1; }
+                try { target.focus({ preventScroll: true }); } catch (err) {}
+                row.scrollIntoView({ block: 'center' });
+            }
+
             function renderSettingsGroup(keepScroll) {
                 const g = SETTINGS_GROUPS.find(x => x.key === settingsGroup) || SETTINGS_GROUPS[0];
                 const top = keepScroll ? settingsPane.scrollTop : 0;
@@ -6476,21 +6992,25 @@ document.head.appendChild(s);})();</script>
                 updateStorageAlertUI();
             }
             function rerenderSettings() {
+                if (ssSearching) return;
                 if (settingsOverlay && settingsOverlay.classList.contains('open')) renderSettingsGroup(true);
             }
             function openSettingsOverlay(group) {
                 if (group && SETTINGS_GROUPS.some(g => g.key === group)) settingsGroup = group;
+                ssClearUI(); ssIndex = null;
                 renderSettingsGroup(false);
                 settingsOverlay.classList.add('open');
                 railSettingsBtn.classList.add('active');
                 railSettingsBtn.setAttribute('aria-expanded', 'true');
                 refreshStorageState();
-                const cur = settingsNav.querySelector('.settings-nav-btn.on');
-                if (cur) cur.focus();
+                // desktop: the search box; touch: the active category, so no keyboard pops up
+                const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches, cur = settingsNav.querySelector('.settings-nav-btn.on');
+                if (coarse && cur) cur.focus(); else ssInput.focus();
             }
             function closeSettingsOverlay() {
                 if (!settingsOverlay.classList.contains('open')) return;
                 settingsOverlay.classList.remove('open');
+                ssClearUI(); ssIndex = null;
                 railSettingsBtn.classList.remove('active');
                 railSettingsBtn.setAttribute('aria-expanded', 'false');
                 try { railSettingsBtn.focus(); } catch (e) {}
@@ -6501,16 +7021,33 @@ document.head.appendChild(s);})();</script>
                 b.className = 'settings-nav-btn' + (g.danger ? ' danger' : '');
                 b.dataset.group = g.key;
                 b.innerHTML = '<i class="fas ' + g.icon + '"></i><span>' + g.label.replace(/&/g, '&amp;') + '</span>';
-                b.addEventListener('click', () => { settingsGroup = g.key; renderSettingsGroup(false); });
+                b.addEventListener('click', () => { ssClearUI(); settingsGroup = g.key; renderSettingsGroup(false); });
                 settingsNav.appendChild(b);
             });
             railSettingsBtn.addEventListener('click', () => { if (settingsOverlay.classList.contains('open')) closeSettingsOverlay(); else openSettingsOverlay(); });
             document.getElementById('settings-close').addEventListener('click', closeSettingsOverlay);
             settingsOverlay.addEventListener('mousedown', (e) => { if (e.target === settingsOverlay) closeSettingsOverlay(); });
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape' && settingsOverlay.classList.contains('open')) { e.preventDefault(); closeSettingsOverlay(); }
+                if (e.key === 'Escape' && settingsOverlay.classList.contains('open')) { e.preventDefault(); if (ssInput.value) { ssEnd(true); ssInput.focus(); } else closeSettingsOverlay(); }   // first Escape clears the search, the second closes
             });
-            document.getElementById('settings-alert-go').addEventListener('click', () => { settingsGroup = 'storage'; renderSettingsGroup(false); });
+            // "/" focuses the settings search (not while typing in a field). Captured so the app's own "/" search does not also fire.
+            document.addEventListener('keydown', (e) => {
+                if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || !settingsOverlay.classList.contains('open')) return;
+                if (e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+                e.preventDefault(); e.stopPropagation(); ssInput.focus();
+            }, true);
+            ssInput.addEventListener('input', ssRun);
+            ssInput.addEventListener('keydown', (e) => {
+                if (e.isComposing) return;
+                if (e.key === 'ArrowDown' && ssResults.length) { e.preventDefault(); ssSelect(ssActive + 1); }
+                else if (e.key === 'ArrowUp' && ssResults.length) { e.preventDefault(); ssSelect(ssActive - 1); }
+                else if (e.key === 'Enter') { e.preventDefault(); ssJump(ssResults[ssActive]); }
+            });
+            ssClear.addEventListener('click', () => { ssEnd(true); ssInput.focus(); });
+            ssList.addEventListener('pointermove', (e) => { const o = e.target.closest('[role="option"]'); if (o && +o.dataset.index !== ssActive) ssSelect(+o.dataset.index); });
+            ssList.addEventListener('mousedown', (e) => e.preventDefault());          // keep focus in the search box
+            ssList.addEventListener('click', (e) => { const o = e.target.closest('[role="option"]'); if (o) ssJump(ssResults[+o.dataset.index]); });
+            document.getElementById('settings-alert-go').addEventListener('click', () => { ssClearUI(); settingsGroup = 'storage'; renderSettingsGroup(false); });
             setTimeout(refreshStorageState, 2500);                 // warn at start-up if the browser's storage is nearly full…
             setInterval(refreshStorageState, 120000);              // …and keep an eye on it (also re-checked after saves)
 
@@ -6715,7 +7252,7 @@ document.head.appendChild(s);})();</script>
                 const isLOS = node.type === 'los';
                 const isPlacemark = node.type === 'placemark';
                 const isFolder = node.type === 'folder' || node.type === 'kml';
-                const canEditVertices = isShape && node.meta.points && node.meta.points.length > 0 && node.locked !== true;   // a locked shape opens read-only (no vertex editor)
+                const canEditVertices = isShape && node.meta.points && node.meta.points.length > 0 && node.locked !== true && !node.meta.route;   // a locked shape opens read-only (no vertex editor)
 
                 const tabs = [
                     { key: 'properties', icon: 'fa-circle-info', label: 'Properties' },
@@ -6896,7 +7433,7 @@ document.head.appendChild(s);})();</script>
                 head.className = 'editor-section-label';
                 head.textContent = 'Display and protection';
                 wrap.appendChild(head);
-                [['visible', 'Visible'], ['labelVisible', 'Marker label'], ['pathLabelVisible', 'Path label'], ['locked', 'Locked']].forEach(([flag, text]) => {
+                [['visible', 'Visible'], ['labelVisible', 'Label'], ['labelDesc', 'Show description under name'], ['locked', 'Locked']].forEach(([flag, text]) => {
                     const st = flagState([node], flag);
                     if (st === 'na') return;
                     const row = document.createElement('button');
@@ -6923,7 +7460,13 @@ document.head.appendChild(s);})();</script>
                 if (!editorState || editorState.isBulkSelection || !editorState.node || editorState._iconPicker) return;
                 const node = editorState.node;
                 editorBody.classList.remove('locked-ui');
-                if (editorState.activeTab === 'properties') editorBody.insertBefore(buildFlagsBlock(node), editorBody.firstChild);
+                if (editorState.activeTab === 'properties') {           // directly under the Description field (1.8.0; under Name when an item has no description box)
+                    const anchor = editorBody.querySelector('#ed-desc') || editorBody.querySelector('#ed-name');
+                    const holder = anchor && anchor.closest('.editor-field');
+                    const block = buildFlagsBlock(node);
+                    if (holder) holder.after(block); else editorBody.insertBefore(block, editorBody.firstChild);
+                    if (node.meta && node.meta.route) block.after(buildRouteBlock(node));          // route: ends, distance, time, status, Recalculate
+                }
                 if (node.locked === true) {
                     editorBody.classList.add('locked-ui');
                     const banner = document.createElement('div');
@@ -7247,10 +7790,8 @@ document.head.appendChild(s);})();</script>
             function renderPropertiesTab() {
                 const node = editorState.node;
                 const _p2pSet = !!(node.meta && node.meta.persistedP2P && node.meta.persistedP2P.lat != null);
-                const rows = [['Type', node.type], ['Visible', node.visible === false ? 'No' : 'Yes']];
+                const rows = [];
                 if (node.type === 'placemark' && node.meta.lat != null) {
-                    rows.push(['Latitude', node.meta.lat.toFixed(6) + copyBtnFor(node.meta.lat.toFixed(6))]);
-                    rows.push(['Longitude', node.meta.lng.toFixed(6) + copyBtnFor(node.meta.lng.toFixed(6))]);
                     const el = getElevation(node.meta.lat, node.meta.lng);
                     rows.push(['Altitude', el !== null ? `${Math.round(el)} m` : '—']);
                 } else if (node.type === 'los' && node.meta.lat != null) {
@@ -11454,7 +11995,7 @@ document.head.appendChild(s);})();</script>
                 if (typeof stopLOSTracking === 'function') stopLOSTracking();
                 drawState = { type, points: [], tempLayer: null, lastClickTime: 0 };
                 clearDrawModeUI();
-                const btn = document.getElementById(type === 'placemark' ? 'tool-placemark' : type === 'path' ? 'tool-path' : type === 'polygon' ? 'tool-polygon' : type === 'measure' ? 'tool-measure' : type === 'measure-area' ? 'tool-measure-area' : '');
+                const btn = document.getElementById(type === 'placemark' ? 'tool-placemark' : type === 'path' ? 'tool-path' : type === 'polygon' ? 'tool-polygon' : type === 'measure' ? 'tool-measure' : type === 'measure-area' ? 'tool-measure-area' : type === 'route' ? 'tool-route' : '');
                 if (btn) btn.classList.add('active');
                 setMapToolCursor(true, 'draw');
                 if (type === 'placemark') {
@@ -11463,6 +12004,9 @@ document.head.appendChild(s);})();</script>
                 } else if (type === 'path' || type === 'measure') {
                     showToast('Click points · double-click or Finish to end', 'fa-route');
                     showDrawStatus('Drawing path — Finish or double-click to end', true);
+                } else if (type === 'route') {
+                    showToast('Click the start, then the end of the route', 'fa-car-side');
+                    showDrawStatus('Route \u2014 click the start point, then the end point', false);
                 } else if (type === 'polygon' || type === 'measure-area') {
                     showToast('Click points · double-click or Finish to close', 'fa-draw-polygon');
                     showDrawStatus('Drawing polygon — Finish or double-click to close', true);
@@ -11474,7 +12018,9 @@ document.head.appendChild(s);})();</script>
                 if (!FLAGS.liveDraw) return;
                 const pts = drawState.points.concat([cursorLatLng]);
                 const type = drawState.type;
-                if (type === 'path' || type === 'measure') {
+                if (type === 'route') {
+                    showDrawBadge(`<i class="fas fa-car-side"></i>${pts.length < 2 ? 'Click the end point' : 'Straight line ' + formatDistance(pathDistance(pts)) + ' \u2014 click to route'}`, cursorLatLng);
+                } else if (type === 'path' || type === 'measure') {
                     const d = pathDistance(pts);
                     showDrawBadge(`<i class="fas fa-ruler"></i>${formatDistance(d)} · ${pts.length} vertices`, cursorLatLng);
                 } else if (type === 'polygon' || type === 'measure-area') {
@@ -11490,10 +12036,10 @@ document.head.appendChild(s);})();</script>
                 if (!drawState) return;
                 const type = drawState.type;
                 const isMeasure = (type === 'measure' || type === 'measure-area');
-                const color = isMeasure ? '#f59e0b' : '#4d7c0f';
+                const color = type === 'route' ? '#2563eb' : isMeasure ? '#f59e0b' : '#4d7c0f';
                 const pts = drawState.points.concat([latlng]);
 
-                if (type === 'path' || type === 'measure') {
+                if (type === 'path' || type === 'measure' || type === 'route') {
                     if (pts.length >= 2) {
                         if (drawState.tempLayer && drawState.tempLayer instanceof L.Polyline && !(drawState.tempLayer instanceof L.Polygon)) {
                             drawState.tempLayer.setLatLngs(pts);
@@ -11636,6 +12182,7 @@ document.head.appendChild(s);})();</script>
                 if (isDoubleClick && (drawState.type === 'path' || drawState.type === 'polygon' || drawState.type === 'measure' || drawState.type === 'measure-area')) return;
                 const latlng = applySnapFromEvent(e, raw);
                 drawState.points.push(latlng);
+                if (drawState.type === 'route') { if (drawState.points.length >= 2) { finishRoute(); return; } }
                 updateTempPreview(latlng);
             });
 
@@ -11668,6 +12215,7 @@ document.head.appendChild(s);})();</script>
             document.getElementById('tool-polygon').addEventListener('click', () => beginDraw('polygon'));
             document.getElementById('tool-measure').addEventListener('click', () => beginDraw('measure'));
             document.getElementById('tool-measure-area').addEventListener('click', () => beginDraw('measure-area'));
+            document.getElementById('tool-route').addEventListener('click', () => beginDraw('route'));
             document.getElementById('tool-los').addEventListener('click', () => beginLOS());
 
             async function clearAllDrawings() {
@@ -11749,7 +12297,7 @@ document.head.appendChild(s);})();</script>
                 return {
                     id: n.id, name: n.name, type: n.type,
                     visible: n.visible !== false, expanded: n.expanded !== false,
-                    labelVisible: n.labelVisible !== false, pathLabelVisible: n.pathLabelVisible !== false, locked: n.locked === true, z: hasZ(n) ? n.z : undefined,
+                    labelVisible: n.labelVisible !== false, labelDesc: n.labelDesc === true, locked: n.locked === true, z: hasZ(n) ? n.z : undefined,
                     archivedFrom: n.archivedFrom || null,
                     meta: n.meta || {},
                     children: (n.children || []).map(_plainForUndo)
@@ -11758,7 +12306,7 @@ document.head.appendChild(s);})();</script>
             // Loaded HGT tiles live outside the history, so the terrain folder is left out of snapshots.
             function _snapshotTree() {
                 return JSON.stringify({
-                    tree: treeNodes.filter(n => n.name !== 'Terrain (HGT)' && !(n.meta && n.meta.stress)).map(_plainForUndo),
+                    tree: treeNodes.filter(n => n.name !== 'Terrain (HGT)').map(_plainForUndo),
                     archive: archivedNodes.map(_plainForUndo)
                 });
             }
@@ -11789,7 +12337,7 @@ document.head.appendChild(s);})();</script>
                     if (ov && !nv) hidden.push(v); else if (!ov && nv) shown.push(v);
                     if (o.parent !== v.parent) moved.push(v); else if (o.idx !== v.idx) reordered.push(v);
                     if (o.metaStr !== v.metaStr) edited.push({ o, v });
-                    if ((o.n.labelVisible !== false) !== (v.n.labelVisible !== false) || (o.n.pathLabelVisible !== false) !== (v.n.pathLabelVisible !== false)) labelsChanged.push(v);
+                    if ((o.n.labelVisible !== false) !== (v.n.labelVisible !== false) || (o.n.labelDesc === true) !== (v.n.labelDesc === true)) labelsChanged.push(v);
                     if ((o.n.locked === true) !== (v.n.locked === true)) (v.n.locked === true ? locked : unlocked).push(v);
                     if (o.n.z !== v.n.z) zChanged.push(v);
                 });
@@ -12280,8 +12828,8 @@ document.head.appendChild(s);})();</script>
             const mapAreaEl = document.querySelector('.map-area');
             function syncInspectorClass() {
                 const open = editorPanel.classList.contains('open');
-                const eggP = document.getElementById('egg-panel');   // EGG-HOOK dock: the optional Dino Tracker panel shares this slot (null if the egg is absent)
-                mapAreaEl.classList.toggle('inspector-open', open || !!(eggP && eggP.classList.contains('open')));
+                const eggP = document.getElementById('egg-panel'), skyP = document.getElementById('sky-panel');   // EGG-HOOK dock: the optional Dino Tracker (#egg-panel) and Dogfight (#sky-panel) panels share this slot (null if the egg is absent)
+                mapAreaEl.classList.toggle('inspector-open', open || !!(eggP && eggP.classList.contains('open')) || !!(skyP && skyP.classList.contains('open')));
                 const b = document.getElementById('btn-inspector');
                 if (b) b.setAttribute('aria-pressed', open ? 'true' : 'false');
             }
@@ -12323,7 +12871,11 @@ document.head.appendChild(s);})();</script>
                 map, mapAreaEl, editorPanel, closeEditorPanel, showToast,
                 getElevation: (lat, lng) => getElevation(lat, lng),   // metres, or null when no terrain is loaded
                 syncDock: syncInspectorClass,                          // call after opening/closing the egg panel
-                overlayPanelIds: ['photo-panel', 'profile-panel', 'editor-panel']   // element ids of panels that can COVER part of #map (add new overlay panels here)
+                overlayPanelIds: ['photo-panel', 'profile-panel', 'editor-panel'],  // element ids of panels that can COVER part of #map (add new overlay panels here)
+                // optional members for the car egg (EGG-HOOK route): other eggs ignore them
+                onRouteChange: (cb) => { if (typeof cb === 'function') eggRouteListeners.push(cb); },   // cb({ id, name, source: 'osrm'|'estimate', status, path:[[lat,lng]] }) on every route create / change
+                getRoute: eggRouteInfo,                                                                  // id -> { id, name, source, path, visible } or null (deleted)
+                lookupRoad: eggLookupRoad                                                                // ([lat,lng], [lat,lng]) -> Promise<[[lat,lng]] | null>, never saved
             };
             (function loadDinoTracker() {
                 if (/[?&]egg=0\b/.test(location.search)) return;
@@ -12335,6 +12887,32 @@ document.head.appendChild(s);})();</script>
                 });
                 document.addEventListener('keydown', (e) => {
                     if (missing && !window.DinoTracker && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyD') { e.preventDefault(); showToast('Dino Tracker files not found (dino-egg/' + missing + ')', 'fa-dragon'); }
+                });
+            })();
+            // Second optional easter egg: the Dogfight (./sky-egg/sky-egg.js). Same host object, silently skipped if the file is missing.
+            (function loadDogfight() {
+                if (/[?&]egg=0\b/.test(location.search)) return;
+                let missing = false;
+                ['sky-egg.js'].forEach((f) => {
+                    const s = document.createElement('script'); s.src = 'sky-egg/' + f; s.async = false;
+                    s.onerror = () => { missing = true; console.info('Dogfight not loaded: sky-egg/' + f + ' was not found. Andrew\'s Earth runs normally without the easter egg.'); };
+                    document.head.appendChild(s);
+                });
+                document.addEventListener('keydown', (e) => {
+                    if (missing && !window.SkyDogfight && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyP') { e.preventDefault(); showToast('Dogfight files not found (sky-egg/sky-egg.js)', 'fa-plane'); }
+                });
+            })();
+            // Third optional easter egg: the Cars (./car-egg/). Same host object, silently skipped if a file is missing.
+            (function loadCars() {
+                if (/[?&]egg=0\b/.test(location.search)) return;
+                let missing = null;
+                ['car-sprites.js', 'car-egg.js'].forEach((f) => {
+                    const s = document.createElement('script'); s.src = 'car-egg/' + f; s.async = false;
+                    s.onerror = () => { if (!missing) { missing = f; console.info('Cars not loaded: car-egg/' + f + ' was not found. Andrew\'s Earth runs normally without the easter egg.'); } };
+                    document.head.appendChild(s);
+                });
+                document.addEventListener('keydown', (e) => {
+                    if (missing && !window.CarEgg && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') { e.preventDefault(); showToast('Car files not found (car-egg/)', 'fa-car'); }
                 });
             })();
             // EGG-HOOK:END loader
@@ -12592,6 +13170,7 @@ document.head.appendChild(s);})();</script>
                     { title: 'Draw polygon', icon: 'fa-draw-polygon', run: clickTool('tool-polygon') },
                     { title: 'Measure distance', icon: 'fa-ruler', run: clickTool('tool-measure') },
                     { title: 'Measure area', icon: 'fa-vector-square', run: clickTool('tool-measure-area') },
+                    { title: 'Route (road route and driving time)', icon: 'fa-car-side', run: clickTool('tool-route') },
                     { title: 'Add link', icon: 'fa-satellite-dish', run: clickTool('tool-los') },
                     { title: 'New folder', icon: 'fa-folder-plus', run: () => promptNewFolder(currentFolderId ? findNode(currentFolderId) : null) },
                     { title: 'Import KML / GeoJSON / GPX…', icon: 'fa-file-import', run: () => openImportScreen(currentFolderId) },
@@ -12605,10 +13184,10 @@ document.head.appendChild(s);})();</script>
                     { title: 'Zoom to all places', icon: 'fa-expand', run: () => fitToPlacesExtent() },
                     { title: 'Toggle properties panel', icon: 'fa-table-columns', run: () => toggleInspector() },
                     ...(window.DinoTracker ? [{ title: 'Dino Tracker (easter egg, Alt+Shift+D)', icon: 'fa-dragon', run: () => window.DinoTracker.toggle() }] : []),   // EGG-HOOK palette
+                    ...(window.SkyDogfight ? [{ title: 'Dogfight (easter egg, Alt+Shift+P)', icon: 'fa-plane', run: () => window.SkyDogfight.toggle() }] : []),
+                    ...(window.CarEgg ? [{ title: 'Cars (easter egg, Alt+Shift+C)', icon: 'fa-car', run: () => window.CarEgg.toggle() }] : []),
                     { title: 'Import photos…', icon: 'fa-images', run: () => openPhotoImportDialog() },
                     { title: 'Show / hide minimap', icon: 'fa-map', run: () => setMinimap(!FLAGS.minimap) },
-                    { title: 'Stress test (temporary)', icon: 'fa-flask', run: () => openStressTest() },
-                    { title: 'Copy diagnostics (temporary)', icon: 'fa-gauge-high', run: () => copyDiagnostics() },
                     { title: 'Toggle snap to markers', icon: 'fa-magnet', run: () => { SETTINGS.snapToMarkers = !SETTINGS.snapToMarkers; saveSettings(); showToast('Snap to markers ' + (SETTINGS.snapToMarkers ? 'on' : 'off'), 'fa-magnet'); } },
                     { title: 'Theme: light', icon: 'fa-sun', run: () => setThemePref('light') },
                     { title: 'Theme: dark', icon: 'fa-moon', run: () => setThemePref('dark') },
@@ -12705,6 +13284,7 @@ document.head.appendChild(s);})();</script>
             }
             function openCmdk() {
                 if (cmdkOverlay.classList.contains('open')) return;
+                if (settingsOverlay.classList.contains('open')) return;        // 1.8.0: never open over the settings window (it has its own search)
                 cmdkReturn = document.activeElement;
                 hideContextMenu();
                 cmdkOverlay.classList.add('open');
@@ -12738,6 +13318,7 @@ document.head.appendChild(s);})();</script>
             document.addEventListener('keydown', (e) => {
                 if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) {
                     e.preventDefault();
+                    if (settingsOverlay.classList.contains('open')) return;
                     if (cmdkOverlay.classList.contains('open')) closeCmdk(true); else openCmdk();
                 }
             });
@@ -13077,65 +13658,10 @@ document.head.appendChild(s);})();</script>
             const phPanel = document.getElementById('photo-panel'), phImg = document.getElementById('photo-img'), phErr = document.getElementById('photo-err');
             const phMeta = document.getElementById('photo-meta'), phTitle = document.getElementById('photo-title'), phSub = document.getElementById('photo-sub');
 
-            // ---- diagnostics (temporary) ----
-            const PERF = { frames: [], long: 0, renderMs: 0, rebuildMs: 0, persistMs: 0, tilesAt: 0, treeAt: 0 };
-            (function () {
-                let last = performance.now();
-                const f = (t) => { PERF.frames.push(t - last); last = t; if (PERF.frames.length > 120) PERF.frames.shift(); requestAnimationFrame(f); };
-                requestAnimationFrame(f);
-                try { new PerformanceObserver(l => { PERF.long += l.getEntries().length; }).observe({ entryTypes: ['longtask'] }); } catch (e) {}
-            })();
             let _mmT = null;
-            function renderTree() { const t = performance.now(); navObserve(navHist, currentFolderId); renderTree0(); try { syncRaised(); } catch (e) {} PERF.renderMs = Math.round(performance.now() - t); clearTimeout(_mmT); _mmT = setTimeout(updateMinimapDots, 150); }
-            function rebuildLayers() { const t = performance.now(); rebuildLayers0(); PERF.rebuildMs = Math.round(performance.now() - t); }
-            async function _doPersistTree() { const t = performance.now(); const r = await _doPersistTree0(); PERF.persistMs = Math.round(performance.now() - t); return r; }
-            function perfStats() {
-                const s = { objects: 0, placemarks: 0, paths: 0, pathVerts: 0, polygons: 0, polyVerts: 0, links: 0, folders: 0, hidden: 0, maxDepth: 0, largestShapeVerts: 0, largestFolder: 0 };
-                (function w(l, d) {
-                    if (l.length > s.largestFolder) s.largestFolder = l.length;
-                    for (const n of l) {
-                        if (n.name === 'Terrain (HGT)' || n.type === 'terrain') continue;
-                        s.objects++; if (n.visible === false) s.hidden++; if (d > s.maxDepth) s.maxDepth = d;
-                        const t = n.type, k = (n.meta && n.meta.points) ? n.meta.points.length : 0;
-                        if (k > s.largestShapeVerts) s.largestShapeVerts = k;
-                        if (t === 'placemark') s.placemarks++;
-                        else if (t === 'path' || t === 'measure') { s.paths++; s.pathVerts += k; }
-                        else if (t === 'polygon' || t === 'measure-area') { s.polygons++; s.polyVerts += k; }
-                        else if (t === 'los') s.links++;
-                        else if (t === 'folder' || t === 'kml') s.folders++;
-                        if (n.children) w(n.children, d + 1);
-                    }
-                })(treeNodes, 1);
-                const f = PERF.frames.slice(1).sort((a, b) => a - b);
-                const avg = f.length ? f.reduce((a, b) => a + b, 0) / f.length : 0;
-                const dom = document.getElementsByTagName('*').length;
-                s.complexityScore = Math.round(s.placemarks + (s.pathVerts + s.polyVerts) * 0.15 + s.links * 150 + labelCache.size * 2 + dom / 40);
-                s.fps = avg ? Math.round(1000 / avg) : 0;
-                return { s, f, avg, dom };
-            }
-            function perfReport() {
-                const { s, f, avg, dom } = perfStats();
-                const q = (sel) => document.querySelectorAll(sel).length;
-                return {
-                    time: new Date().toISOString(), build: (document.getElementById('sb-build') || {}).textContent,
-                    data: s,
-                    onScreen: { domElements: dom, leafletLayersOnMap: Object.keys(map._layers).length, markerIcons: q('.leaflet-marker-icon'), svgPaths: q('.leaflet-overlay-pane path'), labelsDrawn: labelCache.size, minimapPoints: _mmPts.length, photos: photos.length, zoom: map.getZoom() },
-                    terrain: { tiles: terrainStore.size, visibleTiles: visibleTiles.size },
-                    timingsMs: { loadTilesDoneAt: PERF.tilesAt, loadTreeDoneAt: PERF.treeAt, lastRenderTree: PERF.renderMs, lastRebuildLayers: PERF.rebuildMs, lastPersist: PERF.persistMs },
-                    frames: { avgMs: +avg.toFixed(1), p95Ms: +((f[Math.floor(f.length * 0.95)] || 0)).toFixed(1), maxMs: +((f[f.length - 1] || 0)).toFixed(1), longTasksSinceLoad: PERF.long },
-                    settings: { canvas: FLAGS.perfCanvas, simplify: FLAGS.perfSimplify, vertexCull: FLAGS.perfVertexCull, markerCull: FLAGS.perfMarkerCull, cluster: FLAGS.perfCluster, labels: FLAGS.showMapLabels, labelMax: FLAGS.mapLabelMax, minimap: FLAGS.minimap, basemap: currentProviderKey },
-                    env: { viewport: innerWidth + 'x' + innerHeight, dpr: devicePixelRatio, cores: navigator.hardwareConcurrency, memGB: navigator.deviceMemory, heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null, ua: navigator.userAgent }
-                };
-            }
-            function copyDiagnostics() { copyToClipboard(JSON.stringify(perfReport(), null, 2), 'Diagnostics'); }
-            const kfmt = (n) => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
-            function updatePerfLabel() {
-                if (document.hidden) return;
-                const { s } = perfStats();
-                document.getElementById('sb-perf-text').textContent = kfmt(s.objects) + ' obj · ' + kfmt(s.pathVerts + s.polyVerts) + ' vtx · C' + kfmt(s.complexityScore) + ' · ' + s.fps + ' fps';
-            }
-            setInterval(updatePerfLabel, 3000); setTimeout(updatePerfLabel, 1500);
-            document.getElementById('sb-perf').addEventListener('click', copyDiagnostics);
+            function renderTree() { navObserve(navHist, currentFolderId); renderTree0(); try { syncRaised(); } catch (e) {} try { syncRouteHandles(); } catch (e) {} try { syncRouteConnectors(); } catch (e) {} clearTimeout(_mmT); _mmT = setTimeout(updateMinimapDots, 150); }
+            function rebuildLayers() { rebuildLayers0(); }
+            async function _doPersistTree() { return _doPersistTree0(); }
 
             // ---- minimap toggle ----
             function setMinimap(on) {
@@ -13387,85 +13913,62 @@ document.head.appendChild(s);})();</script>
                 h.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const w = Math.max(280, phPanel.offsetWidth + (e.key === 'ArrowLeft' ? 24 : -24)); phPanel.style.setProperty('--photo-w', w + 'px'); FLAGS.photoW = w; saveFlags(); } });
             })();
 
-            // ==================== STRESS TEST (temporary) ====================
-            function stressRemove() {
-                const f = treeNodes.find(n => n.meta && n.meta.stress);
-                if (!f) return Promise.resolve(false);
-                return withBusy('Removing test data…', async () => { await deleteNodeWithChildren(f); renderTree(); return true; });
-            }
-            function frameTest(n, dz) {
-                return new Promise(res => {
-                    const c0 = map.getCenter(), z0 = map.getZoom(), sz = map.getSize(), z = Math.max(map.getMinZoom(), z0 + dz), ds = [];
-                    const p0 = map.project(c0, z);
-                    let i = 0, last = performance.now();
-                    const step = (t) => {
-                        ds.push(t - last); last = t;
-                        if (i >= n) {
-                            map.setView(c0, z0, { animate: false });
-                            const a = ds.slice(2).sort((x, y) => x - y), avg = a.reduce((x, y) => x + y, 0) / (a.length || 1);
-                            return res({ frames: a.length, avgMs: +avg.toFixed(1), p95Ms: +((a[Math.floor(a.length * 0.95)] || 0)).toFixed(1), maxMs: +((a[a.length - 1] || 0)).toFixed(1), fps: +(1000 / (avg || 1)).toFixed(1) });
-                        }
-                        const ang = i / n * Math.PI * 2;
-                        map.setView(map.unproject(p0.add([Math.sin(ang) * sz.x * 0.5, (1 - Math.cos(ang)) * sz.y * 0.25]), z), z, { animate: false });
-                        i++; requestAnimationFrame(step);
-                    };
-                    requestAnimationFrame(step);
-                });
-            }
-            async function stressRun(c) {
-                await stressRemove();
-                const out = { requested: c }, b = map.getBounds(), rnd = (a, z) => a + Math.random() * (z - a);
-                const S = b.getSouth(), N = b.getNorth(), W = b.getWest(), E = b.getEast(), dLat = N - S, dLng = E - W, cols = COLOR_PRESETS;
-                busyShow('Generating test data…'); await nextPaint();
-                let t = performance.now();
-                const folder = createNode({ type: 'folder', name: '⚠ Stress test (not saved)', meta: { color: '#dc2626', stress: true, desc: 'Temporary — never saved' } });
-                for (let i = 0; i < c.pm; i++) folder.children.push(createNode({ type: 'placemark', name: 'Stress ' + (i + 1), meta: { lat: rnd(S, N), lng: rnd(W, E), icon: DEFAULT_ICON, color: cols[i % cols.length], desc: '' } }));
-                for (let i = 0; i < c.pa; i++) {
-                    let la = rnd(S, N), ln = rnd(W, E); const pts = [];
-                    for (let k = 0; k < c.ve; k++) { la = Math.max(S, Math.min(N, la + rnd(-1, 1) * dLat / 120)); ln = Math.max(W, Math.min(E, ln + rnd(-1, 1) * dLng / 120)); pts.push([la, ln]); }
-                    folder.children.push(createNode({ type: 'path', name: 'Stress path ' + (i + 1), meta: { points: pts, color: cols[i % cols.length], lineThickness: 2, desc: '', distance: pathDistance(pts.map(p => L.latLng(p[0], p[1]))) } }));
-                }
-                for (let i = 0; i < c.po; i++) {
-                    const la = rnd(S, N), ln = rnd(W, E), r = dLat * rnd(0.01, 0.04), pts = [];
-                    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; pts.push([la + Math.sin(a) * r * rnd(0.6, 1), ln + Math.cos(a) * r * rnd(0.6, 1)]); }
-                    folder.children.push(createNode({ type: 'polygon', name: 'Stress polygon ' + (i + 1), meta: { points: pts, color: cols[(i + 3) % cols.length], lineThickness: 2, desc: '', area: 0 } }));
-                }
-                out.generateMs = Math.round(performance.now() - t); t = performance.now();
-                treeNodes.push(folder); buildLayersFor([folder]);
-                out.buildMapLayersMs = Math.round(performance.now() - t); t = performance.now();
-                updateMinimapDots(); updateMapLabels(); renderTree();
-                out.renderPanelMs = Math.round(performance.now() - t);
-                busyHide(); await nextPaint(); await new Promise(r => setTimeout(r, 500));
-                showToast('Running pan / zoom test…', 'fa-flask');
-                out.panTest = await frameTest(90, 0);
-                out.zoomOutPanTest = await frameTest(60, -1);
-                out.diagnostics = perfReport();
-                const txt = JSON.stringify(out, null, 2);
-                genericModal('<i class="fas fa-flask"></i> Stress test results',
-                    `<div style="font-size:.85rem;line-height:1.7;margin-bottom:8px;">Pan: <b>${out.panTest.fps} fps</b> (worst frame ${out.panTest.maxMs} ms)<br>Zoomed out: <b>${out.zoomOutPanTest.fps} fps</b> (worst ${out.zoomOutPanTest.maxMs} ms)<br>Build on map: ${out.buildMapLayersMs} ms · list render: ${out.renderPanelMs} ms</div><pre style="max-height:220px;overflow:auto;font-size:.66rem;background:var(--surface-soft);border:1px solid var(--border);border-radius:8px;padding:8px;">${escapeHtml(txt)}</pre><div class="editor-hint">The test data is in the folder "Stress test" and is never saved. Remove it when finished.</div>`,
-                    [{ label: '<i class="fas fa-copy"></i> Copy results', primary: true, fn: () => copyToClipboard(txt, 'Stress results') },
-                     { label: 'Remove test data', fn: async (cl) => { cl(); await stressRemove(); } },
-                     { label: 'Close', fn: cl => cl() }]);
-            }
-            function openStressTest() {
-                const num = (id, label, v) => `<div class="editor-field"><label>${label}</label><input type="number" id="${id}" value="${v}" min="0" step="100"></div>`;
-                genericModal('<i class="fas fa-flask"></i> Stress test',
-                    '<div style="font-size:.8rem;color:var(--text-2);margin-bottom:10px;">Generates random objects inside the current map view, then pans and zooms while measuring frame times. Nothing is saved.</div>' +
-                    '<div class="editor-field-row">' + num('st-pm', 'Placemarks', 5000) + num('st-pa', 'Paths', 300) + '</div><div class="editor-field-row">' + num('st-ve', 'Vertices per path', 60) + num('st-po', 'Polygons (8 vertices)', 100) + '</div>',
-                    [{ label: '<i class="fas fa-play"></i> Run', primary: true, fn: (cl) => {
-                        const g = (id) => Math.max(0, Math.min(200000, parseInt(document.getElementById(id).value, 10) || 0));
-                        const cfg = { pm: g('st-pm'), pa: g('st-pa'), ve: Math.max(2, g('st-ve')), po: g('st-po') };
-                        cl(); stressRun(cfg).catch(err => { busyHide(); showToast('Stress test failed', 'fa-times', { error: true, detail: err }); });
-                    } }, { label: 'Remove test data', fn: async (cl) => { cl(); await stressRemove(); } }, { label: 'Cancel', fn: cl => cl() }]);
-            }
-            document.getElementById('sb-stress').addEventListener('click', openStressTest);
-
             // ==================== CHANGELOG ====================
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-            const APP_VERSION = "1.5.0";
+            const APP_VERSION = "1.8.0";
             const CHANGELOG = [
+                { v: "1.8.0", date: "2026-11-28", changes: [
+                    { t: "changed", text: "Planes now fly when you zoom OUT, below the dinosaurs’ level" },
+                    { t: "added", text: "Plane panel has a lowest zoom as well as a highest zoom" },
+                    { t: "added", text: "A thin dashed line joins a route's A and B to the road" },
+                    { t: "added", text: "Settings has its own search box; press / to use it" },
+                    { t: "changed", text: "Ctrl+K no longer opens the command palette over Settings" },
+                    { t: "changed", text: "Escape in Settings clears the search first, then closes" },
+                    { t: "added", text: "Cars easter egg: a car drives a route 30 seconds after you make or change it" },
+                    { t: "changed", text: "Properties: Display and protection now sits under Description" },
+                    { t: "changed", text: "Planes fight until one side is wiped out, then survivors fly off" },
+                    { t: "added", text: "The winner shows at the bottom of the page for 8 seconds" },
+                    { t: "fixed", text: "Plane fights no longer end after 70 seconds or when you zoom", cause: "A time limit and a zoom check ended them early" },
+                    { t: "changed", text: "New plane undersides: wheel wells, radiators and roundels or crosses" },
+                    { t: "added", text: "Underside button in the Dogfight panel shows both planes rolling over" },
+                    { t: "fixed", text: "A see-through strip and stray lines across the planes", cause: "Mirrored wing shapes were drawn the wrong way round" },
+                    { t: "fixed", text: "Bf 109 markings on top are now proper crosses" },
+                    { t: "fixed", text: "Survivors could crash after the winner was announced", cause: "The ground check and shots in the air still ran" },
+                    { t: "changed", text: "Planes are now 3D models that bank, roll and invert smoothly" },
+                    { t: "changed", text: "Bullets leave the nose guns, and rolls ease in and out" },
+                    { t: "fixed", text: "The winner line vanished before the survivors had left", cause: "It was hidden 8 seconds after the deciding moment" }
+                ]},
+                { v: "1.7.0", date: "2026-11-27", changes: [
+                    { t: "added", text: "Route tool: road route, distance and driving time between two points" },
+                    { t: "added", text: "Drag the A and B handles to work the route out again" },
+                    { t: "added", text: "Route labels show time and distance; the answer is saved locally" },
+                    { t: "added", text: "If the routing service is down, a dashed straight-line estimate shows" },
+                    { t: "added", text: "Setting to show paths on the minimap; off by default, markers only" }
+                ]},
+                { v: "1.6.0", date: "2026-11-27", changes: [
+                    { t: "added", text: "Second easter egg: fighters fly in from the map edges" },
+                    { t: "added", text: "It needs a higher zoom than the dinosaurs and 30 seconds idle" },
+                    { t: "added", text: "Alt+Shift+P opens its panel and shows overlays; overlays are off by default" },
+                    { t: "added", text: "It is silent until you hover over a plane" },
+                    { t: "added", text: "Lives in sky-egg/sky-egg.js; the app works without that file" }
+                ]},
+                { v: "1.5.2", date: "2026-11-26", changes: [
+                    { t: "changed", text: "Path labels sit centred over the path, always horizontal" },
+                    { t: "added", text: "Hover the minimap header to see the map zoom level" },
+                    { t: "fixed", text: "Compact two-line rows switch now shows its state", cause: "The options popover was not redrawn after the click" }
+                ]},
+                { v: "1.5.1", date: "2026-11-26", changes: [
+                    { t: "changed", text: "Markers and paths share one Label switch, in the menu and Properties" },
+                    { t: "changed", text: "Path labels sit halfway along the path’s length" },
+                    { t: "changed", text: "Show description under name is now per item, in Properties" },
+                    { t: "changed", text: "Display and protection sits under Name in Properties" },
+                    { t: "fixed", text: "A marker’s label now moves with it while dragging", cause: "Labels were only redrawn when the drag ended" },
+                    { t: "removed", text: "Map labels switch from View options; labels are always on" },
+                    { t: "removed", text: "Stress test and diagnostics buttons and their code" },
+                    { t: "removed", text: "Type, Visible, Latitude and Longitude rows from Properties" }
+                ]},
                 { v: "1.5.0", date: "2026-11-26", changes: [
                     { t: "added", text: "Lock items from editing: list, map right-click and Properties" },
                     { t: "added", text: "Show or hide marker labels and path labels, per item or folder" },
@@ -13648,8 +14151,8 @@ document.head.appendChild(s);})();</script>
                 renderTree();
                 initMinimap();
                 updateTerrainVisibility();
-                await loadPersistedTiles(); PERF.tilesAt = Math.round(performance.now());
-                const restored = await loadPersistedTree(); PERF.treeAt = Math.round(performance.now());
+                await loadPersistedTiles();
+                const restored = await loadPersistedTree();
                 resetHistory(true);
                 if (restored && hasAnyPlaces()) setTimeout(fitToPlacesExtent, 200);
                 updateMapToolsVisibility();

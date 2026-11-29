@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Builds andrews-earth-single.html: index.html with assets/ae-images.js and the three dino-egg/*.js files
-embedded, so the whole app is ONE file (Leaflet / Font Awesome / Google Fonts still come from their CDNs).
+sky-egg/sky-egg.js and the two car-egg/*.js files embedded, so the whole app is ONE file (Leaflet / Font Awesome / Google Fonts still come from their CDNs).
 Custom map services are added in the app (Layers panel) and saved in the browser, so nothing private is built in.
 Run from anywhere:  python3 tools/build-single.py"""
 import pathlib
@@ -29,8 +29,30 @@ new_loader=("['dino-sprites.js', 'dino-egg.js', 'dino-ae-ui.js'].forEach((f) => 
 "                });")
 html=html[:old_start]+new_loader+html[old_end:]
 
+# 2b. Dogfight egg loader -> same idea, one file
+old_start=html.index("['sky-egg.js'].forEach((f) => {")
+old_end=html.index("});",html.index("document.head.appendChild(s);",old_start))+3
+new_loader=("['sky-egg.js'].forEach((f) => {\n"
+"                    const src = document.querySelector('script[data-embedded=\"' + f + '\"]'); if (!src) return;\n"
+"                    const s = document.createElement('script'); s.textContent = src.textContent;   // single-file build: run the embedded copy\n"
+"                    document.head.appendChild(s);\n"
+"                });")
+html=html[:old_start]+new_loader+html[old_end:]
+
+# 2c. Cars egg loader -> same idea, two files in order
+old_start=html.index("['car-sprites.js', 'car-egg.js'].forEach((f) => {")
+old_end=html.index("});",html.index("document.head.appendChild(s);",old_start))+3
+new_loader=("['car-sprites.js', 'car-egg.js'].forEach((f) => {\n"
+"                    const src = document.querySelector('script[data-embedded=\\\"' + f + '\\\"]'); if (!src) return;\n"
+"                    const s = document.createElement('script'); s.textContent = src.textContent;   // single-file build: run the embedded copy, in order\n"
+"                    document.head.appendChild(s);\n"
+"                });")
+html=html[:old_start]+new_loader+html[old_end:]
+
 # 3. embedded egg sources (inert text/plain blocks) just before </body>
 blocks=''.join('<script type="text/plain" data-embedded="%s">\n%s\n</script>\n'%(f,safe(rd('dino-egg/'+f))) for f in ['dino-sprites.js','dino-egg.js','dino-ae-ui.js'])
+blocks+=''.join('<script type="text/plain" data-embedded="%s">\n%s\n</script>\n'%(f,safe(rd('car-egg/'+f))) for f in ['car-sprites.js','car-egg.js'])
+blocks+='<script type="text/plain" data-embedded="sky-egg.js">\n%s\n</script>\n'%safe(rd('sky-egg/sky-egg.js'))
 # they must exist before the main script runs the loader, so put them right after <body>
 i=html.index('<body>')+len('<body>')
 html=html[:i]+'\n'+blocks+html[i:]
