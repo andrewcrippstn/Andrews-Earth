@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   ============================================================
-  BUILD: 2026-11-30 01:04:48 (local)
+  BUILD: 2026-12-01 16:07:08 (local)
   ------------------------------------------------------------
   MAINTENANCE RULE — READ BEFORE EDITING THIS FILE:
   Whenever the code in this file is modified in any way,
@@ -42,6 +42,11 @@
   calls eggRouteNotify; the host publishes onRouteChange / getRoute /
   lookupRoad). Without that folder the app runs normally. Read
   car-egg/README-AI.md before touching it.
+  WATER DATA (not an egg, same kind of plug-in) lives in ./water-data/
+  (water-data.js, README-AI.md). Loader: loadWater. Host: isWater(lat,lng)
+  and the Settings rows "Show water data on the map" / "Fetch water data
+  again" (shown only when the plug-in is loaded). Without that folder the app
+  runs normally and the dinosaurs simply have no water test.
   ------------------------------------------------------------
   CHANGELOG — every code change needs an entry. Search this file for
   "CHANGELOG:START": bump APP_VERSION and add an entry at the TOP of
@@ -1276,6 +1281,8 @@ document.head.appendChild(s);})();</script>
         <div class="map-area">
             <div id="map"></div>
             <div class="map-tools" id="map-tools">
+                <button class="map-tool" id="tool-lasso" title="Select items on the map: drag a loop around them (Shift adds, Esc cancels). Ctrl+A selects everything on the map."><i class="fas fa-object-group"></i> Select</button>
+                <span class="map-tool-sep" role="separator"></span>
                 <button class="map-tool" id="tool-placemark"><i class="fas fa-map-pin"></i> Placemark</button>
                 <button class="map-tool" id="tool-path"><i class="fas fa-route"></i> Path</button>
                 <button class="map-tool" id="tool-polygon"><i class="fas fa-draw-polygon"></i> Polygon</button>
@@ -1383,7 +1390,7 @@ document.head.appendChild(s);})();</script>
         <button class="sb-seg" id="sb-minimap" title="Show or hide the minimap"><i class="fas fa-map"></i> Minimap</button>
         <span class="sb-seg sb-progress" id="sb-progress" hidden><span id="sb-progress-label"></span><span class="sb-progress-track"><span class="sb-progress-fill" id="sb-progress-fill"></span></span></span>
         <div class="terrain-status" id="terrain-status"><i class="fas fa-circle" style="font-size: 0.5rem; color: var(--text-3);"></i> No terrain loaded</div>
-        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-11-30 01:04:48</span>
+        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-12-01 16:07:08</span>
     </div>
 
     <input type="file" id="file-input" accept=".hgt,.HGT" multiple style="display:none">
@@ -1509,6 +1516,7 @@ document.head.appendChild(s);})();</script>
                 liveDraw: true,
                 showAllHeatmaps: false,
                 showMapLabels: true,            // labels are always on; each item has its own Label switch
+                showWater: false,               // Settings > Map display: draw the stored OpenFreeMap water data on the map (to check it was sourced correctly)
                 mapLabelSize: 12,
                 mapLabelOffsetX: 10,
                 mapLabelOffsetY: 0,
@@ -1728,7 +1736,7 @@ document.head.appendChild(s);})();</script>
             }
 
             // ==================== APP SETTINGS ====================
-            const SETTINGS = { snapToMarkers: true, snapPixels: 20, subrailWidth: 320, provider: 'satellite', theme: 'system', profileHeight: 320 };
+            const SETTINGS = { snapToMarkers: true, snapPixels: 20, subrailWidth: 320, provider: 'list-ortho', theme: 'system', profileHeight: 320 };
             function loadSettings() {
                 return dbGet('settings', 'app').then(rec => {
                     if (rec && rec.value) Object.assign(SETTINGS, rec.value);
@@ -2456,7 +2464,7 @@ document.head.appendChild(s);})();</script>
             };
 
             let currentLayer = null;
-            let currentProviderKey = 'satellite';
+            let currentProviderKey = 'list-ortho';
             // ---- custom map services ----
             // Custom services are added, edited and deleted in the Layers panel (SETTINGS.customServices, saved in this browser only) and are
             // shown in the Layers list (Base and Overlay).
@@ -3960,7 +3968,7 @@ document.head.appendChild(s);})();</script>
                 const near = Math.max(gap, iconHalf + 2);
                 for (const it of items) {
                     const w = it.w, h = it.h;
-                    const cands = [{ dx: offX, dy: offY - h / 2 }];                        // the plain position first
+                    const cands = [it.plain || { dx: offX, dy: offY - h / 2 }];            // the plain position first (a label centred on its anchor passes its own)
                     for (let k = 1; k <= 6; k++) {
                         const r = near + (k - 1) * Math.max(10, h);
                         cands.push({ dx: r, dy: -h / 2 }, { dx: -r - w, dy: -h / 2 }, { dx: -w / 2, dy: -r - h }, { dx: -w / 2, dy: r });
@@ -3991,46 +3999,55 @@ document.head.appendChild(s);})();</script>
             function runCallouts() {
                 if (!FLAGS.showMapLabels || !mapLabelGroup) return;
                 const cfg = mapLabelCfg();
-                const items = [], labs = [], obstacles = [];
+                const mItems = [], pItems = [], mLabs = [], pLabs = [], icons = [];
                 labelCache.forEach((ent, id) => {
                     const el = ent.marker && ent.marker.getElement && ent.marker.getElement();
                     const lab = el && el.querySelector('[data-ae-lab]');
                     if (!lab) return;
                     const centred = ent.kind !== 'placemark';
                     if (!centred) { lab.style.left = cfg.offX + 'px'; lab.style.top = cfg.offY + 'px'; }          // back to the plain position
+                    else { lab.style.left = '0px'; lab.style.top = '0px'; }
                     const old = el.querySelector('.ae-leader'); if (old) old.remove();
                     const p = map.latLngToContainerPoint([ent.lat, ent.lng]);
                     const w = lab.offsetWidth, h = lab.offsetHeight;
-                    if (ent.kind === 'placemark') { items.push({ id, x: p.x, y: p.y, w, h }); labs.push({ id, lab, el }); }
-                    else obstacles.push({ x: p.x - w / 2, y: p.y - h / 2, w, h });      // path labels sit centred over the path and stay put; marker labels avoid them
+                    if (centred) { pItems.push({ id, x: p.x, y: p.y, w, h, plain: { dx: -w / 2, dy: -h / 2 } }); pLabs.push({ id, lab, w, h }); }   // path, route and area labels: centred on the line
+                    else { mItems.push({ id, x: p.x, y: p.y, w, h }); mLabs.push({ id, lab, w, h }); }
                 });
-                if (!items.length) return;
+                if (!mItems.length && !pItems.length) return;
                 const size = map.getSize();
-                (function icons(nodes) {
+                (function iconsOf(nodes) {                                     // marker icons are obstacles for every label: placemarks and link ends
                     for (const n of nodes) {
-                        if (n.type === 'placemark' && n.visible !== false && n.meta.lat != null && n.layer && n.layer._map) {
+                        if ((n.type === 'placemark' || n.type === 'los') && n.visible !== false && n.meta.lat != null && n.layer && n.layer._map) {
                             const p = map.latLngToContainerPoint([n.meta.lat, n.meta.lng]);
-                            if (p.x > -40 && p.y > -40 && p.x < size.x + 40 && p.y < size.y + 40) obstacles.push({ x: p.x - 9, y: p.y - 9, w: 18, h: 18 });
+                            if (p.x > -40 && p.y > -40 && p.x < size.x + 40 && p.y < size.y + 40) icons.push({ x: p.x - 9, y: p.y - 9, w: 18, h: 18 });
                         }
-                        if (n.children) icons(n.children);
+                        if (n.children) iconsOf(n.children);
                     }
                 })(treeNodes);
-                if (obstacles.length > 6000) return;
-                const res = placeCallouts(items, obstacles, { offX: cfg.offX, offY: cfg.offY, gap: Math.max(cfg.offX, 10), iconHalf: 9, leaderMin: 14, maxItems: 2000 });
-                if (res.skipped) return;            // too many labels: plain labels
-                labs.forEach(({ id, lab, el }) => {
-                    const r = res.out[id];
-                    if (!r || !r.moved) return;
-                    const h = lab.offsetHeight;
-                    lab.style.left = r.dx + 'px';
-                    lab.style.top = (r.dy + h / 2) + 'px';             // the label is centred on its top by translateY(-50%)
-                    if (r.leader) {
-                        const len = Math.sqrt(r.lx * r.lx + r.ly * r.ly), ang = Math.atan2(r.ly, r.lx) * 180 / Math.PI;
-                        const ln = document.createElement('div');
-                        ln.className = 'ae-leader';
-                        ln.style.cssText = 'position:absolute;left:0;top:0;height:0;border-top:1px solid rgba(71,85,105,0.85);pointer-events:none;transform-origin:0 0;width:' + len.toFixed(1) + 'px;transform:rotate(' + ang.toFixed(1) + 'deg);';
-                        lab.parentNode.insertBefore(ln, lab);
-                    }
+                if (icons.length > 6000) return;
+                const opts = { offX: cfg.offX, offY: cfg.offY, gap: Math.max(cfg.offX, 10), iconHalf: 9, leaderMin: 14, maxItems: 2000 };
+                // 1) path labels first: they keep their place on the line unless a marker icon is under them, then they step aside with a leader line
+                const pres = pItems.length ? placeCallouts(pItems, icons, opts) : { skipped: false, out: {} };
+                const fixed = icons.slice();
+                pItems.forEach(it => { const r = pres.out[it.id]; fixed.push({ x: it.x + (r ? r.dx : -it.w / 2), y: it.y + (r ? r.dy : -it.h / 2), w: it.w, h: it.h }); });
+                // 2) marker labels avoid the icons and the path labels
+                const mres = mItems.length ? placeCallouts(mItems, fixed, opts) : { skipped: false, out: {} };
+                const leader = (lab, r) => {
+                    const len = Math.sqrt(r.lx * r.lx + r.ly * r.ly), ang = Math.atan2(r.ly, r.lx) * 180 / Math.PI;
+                    const ln = document.createElement('div');
+                    ln.className = 'ae-leader';
+                    ln.style.cssText = 'position:absolute;left:0;top:0;height:0;border-top:1px solid rgba(71,85,105,0.85);pointer-events:none;transform-origin:0 0;width:' + len.toFixed(1) + 'px;transform:rotate(' + ang.toFixed(1) + 'deg)';
+                    lab.parentNode.insertBefore(ln, lab);
+                };
+                if (!pres.skipped) pLabs.forEach(({ id, lab, w, h }) => {
+                    const r = pres.out[id]; if (!r || !r.moved) return;
+                    lab.style.left = (r.dx + w / 2) + 'px'; lab.style.top = (r.dy + h / 2) + 'px';      // centred labels: left/top are the centre
+                    if (r.leader) leader(lab, r);
+                });
+                if (!mres.skipped) mLabs.forEach(({ id, lab, h }) => {            // too many labels: plain labels
+                    const r = mres.out[id]; if (!r || !r.moved) return;
+                    lab.style.left = r.dx + 'px'; lab.style.top = (r.dy + h / 2) + 'px';             // the label is centred on its top by translateY(-50%)
+                    if (r.leader) leader(lab, r);
                 });
             }
 
@@ -5364,24 +5381,52 @@ document.head.appendChild(s);})();</script>
                 const isFolder = (t === 'folder' || t === 'kml');
                 const isShape = ['path', 'measure', 'polygon', 'measure-area'].includes(t);
                 const isPoint = (t === 'placemark' || t === 'los') && node.meta && node.meta.lat != null && node.meta.lng != null;
-                const canGeoJSON = ['placemark', 'path', 'polygon', 'measure', 'measure-area', 'los', 'folder', 'kml'].includes(t);
                 const groups = [];
+                // Order (1.8.0): Edit, Rename, Zoom to, Copy | Hide, Hide labels, Lock, Bring to front, Send to back | (folders: new folder, import, paste) |
+                // Move to, Archive, Export, Delete | Path profile, Reverse direction (shapes only; Link profile and Recalculate route sit with them).
 
-                // 0 - display and protection (shared with the map, the selection menu and the properties panel)
-                groups.push(flagMenuItems([node]));
-
-                // 1 - open / find
-                groups.push([
+                // 1 - open / find / copy
+                const open = [
                     { label: 'Edit…', icon: 'fa-pen', action: () => openEditorPanel(node) },
                     { label: 'Rename', icon: 'fa-i-cursor', action: () => startInlineRename(node) },
                     { label: 'Zoom to', icon: 'fa-crosshairs', action: () => zoomToNode(node) }
-                ]);
+                ];
+                if (CLIP_TYPES.indexOf(t) >= 0) open.push({ label: 'Copy', icon: 'fa-clone', action: () => copyNodesToClipboard([node]) });
+                groups.push(open);
 
-                // 2 - analysis tools for this kind of item
-                const tools = [];
-                if (t === 'los') {
-                    tools.push({ label: 'Link profile', icon: 'fa-chart-area', action: () => openLOSProfile(node) });
+                // 2 - display and protection (shared with the map, the selection menu and the properties panel): one block, no inner divider
+                groups.push(flagMenuItems([node]).filter(it => !it.sep));
+
+                // 3 - folders only
+                if (isFolder) {
+                    const inside = [
+                        { label: 'New folder inside…', icon: 'fa-folder-plus', action: () => promptNewFolder(node) },
+                        { label: 'Import…', icon: 'fa-file-import', action: () => openImportScreen(node.id) }
+                    ];
+                    if (clipboard && clipboard.type === 'nodes') inside.push({ label: `Paste ${clipboardLabel()} inside`, icon: 'fa-paste', action: () => pasteClipboardInto(node) });
+                    groups.push(inside);
                 }
+
+                // 4 - organise, export, delete
+                const organise = [
+                    { label: 'Move to…', icon: 'fa-folder-tree', action: () => { const px = x, py = y; setTimeout(() => showMoveToMenu(node, px, py), 0); } },
+                    { label: 'Archive', icon: 'fa-box-archive', action: () => archiveNode(node) }
+                ];
+                if (['placemark', 'path', 'polygon', 'measure', 'measure-area', 'folder', 'kml', 'los'].includes(t)) ioExportMenuItems(node).forEach(it => organise.push(it));
+                groups.push(organise);
+                groups.push([{ label: 'Delete', icon: 'fa-trash', danger: true, action: async () => {
+                    if (!guardLocked(node, 'delete', true)) return;
+                    await busyIf([node], 'Deleting…', async () => {
+                        await deleteNodeWithChildren(node);
+                        renderTree();
+                        await persistTreeNow();
+                    });
+                    showToast('Deleted “' + node.name + '”', 'fa-trash', { action: { label: 'Undo', fn: () => undoTree() } });
+                }}]);
+
+                // 5 - analysis tools for this kind of item
+                const tools = [];
+                if (t === 'los') tools.push({ label: 'Link profile', icon: 'fa-chart-area', action: () => openLOSProfile(node) });
                 if (isShape && node.meta.points) {
                     if (node.meta.route) tools.push({ label: 'Recalculate route', icon: 'fa-rotate', action: () => { if (guardLocked(node, 'recalculate it')) routeRecalc(node, { force: true, delay: 0, toast: true }); } });
                     tools.push({ label: 'Path profile', icon: 'fa-chart-area', action: () => openProfilePanel(node) });
@@ -5396,58 +5441,6 @@ document.head.appendChild(s);})();</script>
                     }});
                 }
                 groups.push(tools);
-
-                // 3 - organise
-                const organise = [];
-                organise.push({ label: 'Move to…', icon: 'fa-folder-tree', action: () => { const px = x, py = y; setTimeout(() => showMoveToMenu(node, px, py), 0); } });
-                organise.push({ label: 'Archive', icon: 'fa-box-archive', action: () => archiveNode(node) });
-                if (isFolder) {
-                    organise.push({ label: 'New folder inside…', icon: 'fa-folder-plus', action: () => promptNewFolder(node) });
-                    organise.push({ label: 'Import…', icon: 'fa-file-import', action: () => openImportScreen(node.id) });
-                    if (clipboard && clipboard.type === 'nodes') {
-                        organise.push({ label: `Paste ${clipboardLabel()} inside`, icon: 'fa-paste', action: () => pasteClipboardInto(node) });
-                    }
-                }
-                groups.push(organise);
-
-                // 4 - clipboard
-                const clip = [];
-                if (isPoint) clip.push({ label: 'Copy coordinates', icon: 'fa-location-dot', action: () => copyCoords(node.meta.lat, node.meta.lng) });
-                if (CLIP_TYPES.indexOf(t) >= 0) {
-                    clip.push({ label: t === 'placemark' ? 'Copy placemark' : 'Copy', icon: 'fa-clone', action: () => copyNodesToClipboard([node]) });
-                }
-                if (canGeoJSON) {
-                    clip.push({ label: 'Copy as GeoJSON', icon: 'fa-code', action: async () => {
-                        try {
-                            await writeClipboard(JSON.stringify(nodeToGeoJSON(node), null, 2));
-                            showToast('GeoJSON copied to clipboard', 'fa-code');
-                        } catch (err) {
-                            showToast('Copy failed', 'fa-times', { error: true, detail: err });
-                        }
-                    }});
-                }
-                groups.push(clip);
-
-                // 5 - export
-                const exp = [];
-                if (['placemark', 'path', 'polygon', 'measure', 'measure-area', 'folder', 'kml', 'los'].includes(t)) {
-                    ioExportMenuItems(node).forEach(it => exp.push(it));
-                }
-                if ((t === 'path' || t === 'measure') && node.meta && node.meta.points && node.meta.points.length >= 2) {
-                    exp.push({ label: 'Export as CSV', icon: 'fa-file-csv', action: () => exportPathCsv(node) });
-                }
-                groups.push(exp);
-
-                // 6 - destructive, always last
-                groups.push([{ label: 'Delete', icon: 'fa-trash', danger: true, action: async () => {
-                    if (!guardLocked(node, 'delete', true)) return;
-                    await busyIf([node], 'Deleting…', async () => {
-                        await deleteNodeWithChildren(node);
-                        renderTree();
-                        await persistTreeNow();
-                    });
-                    showToast('Deleted “' + node.name + '”', 'fa-trash', { action: { label: 'Undo', fn: () => undoTree() } });
-                }}]);
 
                 const items = [];
                 groups.forEach(g => {
@@ -6242,6 +6235,8 @@ document.head.appendChild(s);})();</script>
                         { group: 'Draw', icon: 'fa-route', label: 'Add path', desc: 'Multi-point line', action: () => beginDraw('path') },
                         { group: 'Draw', icon: 'fa-draw-polygon', label: 'Add polygon', desc: 'Closed area', action: () => beginDraw('polygon') },
                         { group: 'Measure', icon: 'fa-ruler', label: 'Measure distance', desc: 'Multi-point measure', action: () => beginDraw('measure') },
+                        { group: 'Select', icon: 'fa-object-group', label: 'Select with lasso', desc: 'Drag a loop around items on the map', action: () => beginLasso() },
+                        { group: 'Select', icon: 'fa-object-group', label: 'Select all on map', desc: 'Everything that is shown on the map (Ctrl+A)', action: () => selectAllOnMap() },
                         { group: 'Measure', icon: 'fa-vector-square', label: 'Measure area', desc: 'Polygon area', action: () => beginDraw('measure-area') },
                         { group: 'Measure', icon: 'fa-car-side', label: 'Route', desc: 'Road route, distance and driving time', action: () => beginDraw('route') },
                         { group: 'Link', icon: 'fa-satellite-dish', label: 'Add link', desc: 'Line-of-sight analysis from a point', action: () => beginLOS() },
@@ -6672,6 +6667,20 @@ document.head.appendChild(s);})();</script>
                 } else if (group === 'display') {
                     box.appendChild(settingsHeading('Zoom'));
                     box.appendChild(perfNumberRow('Maximum zoom level', 'How far you can zoom in, 10 to 25 (default 25). Imagery is stretched past its real detail (about level 19), so it gets softer; a lower limit keeps the map sharper.', 'mapMaxZoom', 10, 25, async () => applyMaxZoom()));
+                    if (window.AEWater) {                                         // the optional water-data/ plug-in is installed
+                        box.appendChild(settingsHeading('Water data'));
+                        const ws = window.AEWater.status(), when = ws.fetchedAt ? new Date(ws.fetchedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+                        const wtxt = ws.phase === 'ready' ? ws.stored + ' of ' + ws.total + ' tiles stored in this browser · ' + ws.polygons.toLocaleString() + ' water shapes · OpenFreeMap ' + (ws.version || '') + (when ? ' · fetched ' + when : '') + '. Dinosaurs use it to stay out of the water.'
+                            : ws.phase === 'fetching' ? 'Fetching the water tiles in the background… ' + ws.stored + ' of ' + ws.total
+                            : ws.phase === 'loading' ? 'Reading the stored water tiles…'
+                            : ws.phase === 'offline' || ws.phase === 'error' || ws.phase === 'partial' ? (ws.message || 'Only ' + ws.stored + ' of ' + ws.total + ' tiles are stored.') + ' It will try again next time the page loads.'
+                            : 'The water tiles are fetched once, shortly after the page loads.';
+                        box.appendChild(perfToggleRow('Show water data on the map', 'Draws the stored water in blue with a dashed border and the z/x/y label on each tile, so you can check it was sourced correctly. ' + wtxt, 'showWater', async (on) => { window.AEWater.show(on); if (on && !window.AEWater.ready()) showToast('The water data is still loading', 'fa-water'); }));
+                        { const r = document.createElement('div'); r.className = 'static-item'; r.style.cursor = 'default';
+                          r.innerHTML = '<div class="static-item-icon"><i class="fas fa-water"></i></div><div class="static-item-body"><div class="static-item-label">Fetch water data again</div><div class="static-item-desc">Clears the stored water tiles and downloads the 20 tiles again from OpenFreeMap (tiles.openfreemap.org).</div><div style="margin-top:6px"><button class="btn btn-secondary" type="button">Fetch again</button></div></div>';
+                          r.querySelector('button').addEventListener('click', async () => { showToast('Fetching the water data…', 'fa-water'); await window.AEWater.refetch(); const st = window.AEWater.status(); showToast(st.phase === 'ready' ? 'Water data stored (' + st.stored + ' tiles)' : 'Water data: ' + (st.message || st.phase), 'fa-water'); rerenderSettings(); });
+                          box.appendChild(r); }
+                    }
                     box.appendChild(settingsHeading('Minimap'));
                     box.appendChild(perfToggleRow('Show paths on the minimap', 'Draw paths, polygons and measurements as thin lines on the overview map. Off by default: the minimap shows markers only.', 'minimapPaths', async () => { updateMinimapDots(); }));
                     box.appendChild(settingsHeading('Placemarks and labels'));
@@ -6865,7 +6874,7 @@ document.head.appendChild(s);})();</script>
                 'show paths on the minimap': 'overview map lines polygons measurements', 'only draw markers in view': 'cull performance placemarks speed',
                 'max labels shown': 'names text limit', 'declutter placemarks (google earth style)': 'overlap hide icons crowded', 'cluster placemarks': 'group numbered markers library',
                 'canvas rendering': 'svg speed reload draw paths', 'simplify paths when zoomed out': 'vertices tolerance speed fast', 'changelog': 'version history whats new release notes updates',
-                'clear view': 'hide all places heatmaps', 'clear map tile cache': 'memory tiles free', 'clear hgt data': 'terrain elevation delete tiles', 'clear places data': 'delete everything reset wipe erase'
+                'show water data on the map': 'water sea ocean lake river openfreemap tiles dinosaurs verify check', 'fetch water data again': 'water openfreemap tiles download refresh', 'clear view': 'hide all places heatmaps', 'clear map tile cache': 'memory tiles free', 'clear hgt data': 'terrain elevation delete tiles', 'clear places data': 'delete everything reset wipe erase'
             };
             // rows the real panels do not always draw: whole groups that are built from live data, and rows that only appear when another switch is on (found, never changed)
             const SS_STATIC = [
@@ -11777,6 +11786,8 @@ document.head.appendChild(s);})();</script>
                 }
                 items.push({ sep: true });
                 items.push({ label: 'Add placemark here…', icon: 'fa-map-pin', action: () => addPlacemarkAt(latlng) });
+                items.push({ label: 'Select with lasso', icon: 'fa-object-group', action: () => beginLasso() });
+                items.push({ label: 'Select all on map', icon: 'fa-object-group', action: () => selectAllOnMap() });
                 buildContextMenu(x, y, lat.toFixed(5) + ', ' + lng.toFixed(5), items);
             }
             map.on('contextmenu', (e) => {
@@ -11991,6 +12002,7 @@ document.head.appendChild(s);})();</script>
                 refreshSnapZoneMode();
             }
             function beginDraw(type) {
+                if (typeof cancelLasso === 'function') cancelLasso(true);
                 cancelActiveDraw();
                 if (typeof stopLOSTracking === 'function') stopLOSTracking();
                 drawState = { type, points: [], tempLayer: null, lastClickTime: 0 };
@@ -12215,6 +12227,160 @@ document.head.appendChild(s);})();</script>
             document.getElementById('tool-polygon').addEventListener('click', () => beginDraw('polygon'));
             document.getElementById('tool-measure').addEventListener('click', () => beginDraw('measure'));
             document.getElementById('tool-measure-area').addEventListener('click', () => beginDraw('measure-area'));
+            // ==================== SELECT ON THE MAP (1.8.0): lasso and select all ====================
+            // The lasso drags a loop (screen pixels) around items; anything shown on the map that has a point inside the loop, or a line crossing it, is selected.
+            // Selecting uses the same selection as the Places panel (multiSelection), so the bulk menu, bulk editor, export, delete and undo all work on it.
+            /* LASSO-PURE:START */
+            function lassoPointIn(poly, x, y) {
+                let inside = false;
+                for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+                    const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+                    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+                }
+                return inside;
+            }
+            function lassoSegCross(a, b, c, d) {
+                const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+                const d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b);
+                return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+            }
+            // pts = [[x, y], ...] of a point, line or (closed) polygon outline; true if any point is inside the loop or any segment crosses its edge
+            function lassoShapeHits(poly, pts, closed) {
+                if (!poly || poly.length < 3 || !pts || !pts.length) return false;
+                let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+                for (const q of poly) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+                let any = false;
+                for (const p of pts) if (p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1) { any = true; if (lassoPointIn(poly, p[0], p[1])) return true; }
+                if (pts.length < 2) return false;
+                let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
+                for (const p of pts) { if (p[0] < sx0) sx0 = p[0]; if (p[0] > sx1) sx1 = p[0]; if (p[1] < sy0) sy0 = p[1]; if (p[1] > sy1) sy1 = p[1]; }
+                if (sx1 < x0 || sx0 > x1 || sy1 < y0 || sy0 > y1) return false;                       // bounding boxes apart: cannot touch
+                const n = pts.length, last = closed && n > 2 ? n : n - 1;
+                for (let i = 0; i < last; i++) {
+                    const a = pts[i], b = pts[(i + 1) % n];
+                    if (Math.max(a[0], b[0]) < x0 || Math.min(a[0], b[0]) > x1 || Math.max(a[1], b[1]) < y0 || Math.min(a[1], b[1]) > y1) continue;
+                    for (let k = 0; k < poly.length; k++) if (lassoSegCross(a, b, poly[k], poly[(k + 1) % poly.length])) return true;
+                }
+                return false;
+            }
+            /* LASSO-PURE:END */
+            const LASSO_TYPES = ['placemark', 'los', 'path', 'measure', 'polygon', 'measure-area'];
+            let lassoState = null;
+            const lassoLayer = L.layerGroup().addTo(map), selHalo = L.layerGroup().addTo(map);
+            const lassoBtn = () => document.getElementById('tool-lasso');
+            const llPair = (p) => p && p.lat !== undefined ? [p.lat, p.lng] : [p[0], p[1]];
+            // every item that is drawn on the map right now (hidden items and folders are skipped)
+            function mapSelectableLeaves() {
+                const out = [];
+                (function walk(list) {
+                    for (const n of list || []) {
+                        if (isFolderNode(n)) { walk(n.children); continue; }
+                        if (LASSO_TYPES.indexOf(n.type) < 0 || !n.layer || !drawnItems.hasLayer(n.layer)) continue;
+                        out.push(n);
+                    }
+                })(treeNodes);
+                return out;
+            }
+            function screenPts(n) {
+                const m = n.meta || {};
+                const raw = (n.type === 'placemark' || n.type === 'los') ? (m.lat != null ? [[m.lat, m.lng]] : []) : (m.points || []).map(llPair);
+                return raw.map(ll => { const c = map.latLngToContainerPoint(ll); return [c.x, c.y]; });
+            }
+            function applyMapSelection(ids, add, what) {
+                let set = new Set(ids);
+                if (add) {
+                    const base = multiSelection.size ? Array.from(multiSelection) : (selectedNodeId && findNode(selectedNodeId) ? [selectedNodeId] : []);
+                    set = new Set(base.concat(ids));
+                }
+                if (set.size === 0) { showToast('Nothing to select there', 'fa-object-group'); return 0; }
+                const arr = Array.from(set);
+                if (arr.length === 1) { multiSelection.clear(); selectedNodeId = arr[0]; }
+                else { multiSelection = set; selectedNodeId = arr[arr.length - 1]; }
+                lastSelectedId = arr[arr.length - 1];
+                renderTree();
+                showToast(arr.length + ' selected' + (what ? ' ' + what : ''), 'fa-object-group', arr.length > 1 ? { action: { label: 'Edit', fn: () => openBulkEditorForSelection() } } : undefined);
+                return arr.length;
+            }
+            function selectAllOnMap() { return applyMapSelection(mapSelectableLeaves().map(n => n.id), false, 'on the map'); }
+            // Select all in the Places panel = everything in the folder that is open
+            function selectAllInPlacesFolder() {
+                const folder = currentFolderId ? findNode(currentFolderId) : null;
+                const list = (folder ? (folder.children || []) : treeNodes).filter(n => n.name !== 'Terrain (HGT)');
+                return applyMapSelection(list.map(n => n.id), false, 'in this folder');
+            }
+            function beginLasso() {
+                if (lassoState) { cancelLasso(); return; }                                  // clicking the tool again turns it off
+                cancelActiveDraw(); if (typeof stopLOSTracking === 'function') stopLOSTracking();
+                lassoState = { pts: null, poly: null, add: false, id: null };
+                clearDrawModeUI(); const b = lassoBtn(); if (b) b.classList.add('active');
+                setMapToolCursor(true, 'draw');
+                showToast('Drag a loop around the items to select them', 'fa-object-group');
+                showDrawStatus('Select \u2014 drag a loop around the items (Shift adds to the selection, Esc cancels)', false);
+            }
+            function cancelLasso(silent) {
+                if (!lassoState) return;
+                const st = lassoState; lassoState = null;
+                lassoLayer.clearLayers(); map.dragging.enable();
+                try { if (st.id != null) map.getContainer().releasePointerCapture(st.id); } catch (e) {}
+                const b = lassoBtn(); if (b) b.classList.remove('active');
+                setMapToolCursor(false, 'draw'); hideDrawStatus();
+                if (!silent) showToast('Selection cancelled', 'fa-times');
+            }
+            function finishLasso(e) {
+                const st = lassoState; if (!st || !st.pts || e.pointerId !== st.id) return;
+                const poly = st.pts, add = st.add;
+                const xs = poly.map(q => q[0]), ys = poly.map(q => q[1]);
+                const tiny = poly.length < 3 || Math.max(...xs) - Math.min(...xs) < 12 || Math.max(...ys) - Math.min(...ys) < 12;
+                cancelLasso(true);
+                if (tiny) { showToast('Drag a loop around the items to select them', 'fa-object-group'); return; }
+                const ids = mapSelectableLeaves().filter(n => lassoShapeHits(poly, screenPts(n), n.type === 'polygon' || n.type === 'measure-area')).map(n => n.id);
+                applyMapSelection(ids, add, 'in the loop');
+            }
+            (function wireLasso() {
+                const el = map.getContainer(), rel = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+                el.addEventListener('pointerdown', (e) => {
+                    if (!lassoState || lassoState.pts || e.button !== 0) return;
+                    if (e.target.closest && e.target.closest('.leaflet-control, .map-zoom, .map-tools, .leaflet-popup, button')) return;
+                    e.preventDefault(); e.stopPropagation();
+                    lassoState.pts = [rel(e)]; lassoState.add = e.shiftKey; lassoState.id = e.pointerId;
+                    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+                    map.dragging.disable();
+                    lassoState.poly = L.polygon([], { color: '#65a30d', weight: 2, dashArray: '5,5', fillColor: '#65a30d', fillOpacity: 0.12, interactive: false }).addTo(lassoLayer);
+                }, true);
+                el.addEventListener('pointermove', (e) => {
+                    const st = lassoState; if (!st || !st.pts || e.pointerId !== st.id) return;
+                    const p = rel(e), last = st.pts[st.pts.length - 1];
+                    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 3) return;
+                    st.pts.push(p); st.poly.setLatLngs(st.pts.map(q => map.containerPointToLatLng(q)));
+                }, true);
+                el.addEventListener('pointerup', finishLasso, true);
+                el.addEventListener('pointercancel', () => cancelLasso(true), true);
+                window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && lassoState) { e.preventDefault(); e.stopPropagation(); cancelLasso(); } }, true);
+            })();
+            document.getElementById('tool-lasso').addEventListener('click', () => beginLasso());
+            // Ctrl+A: in the Places panel = everything in the open folder; anywhere else (the map) = everything shown on the map. Never while typing or in a dialog.
+            document.addEventListener('keydown', (e) => {
+                if (!((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'a' || e.key === 'A'))) return;
+                const t = e.target;
+                if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return;
+                if (document.querySelector('.modal-overlay.open') || drawState || lassoState || e.defaultPrevented) return;
+                e.preventDefault();
+                if (t && t.closest && subrailBody && subrailBody.contains(t)) selectAllInPlacesFolder(); else selectAllOnMap();
+            });
+            // A lime halo on the map around everything in a multi-selection, so you can see what the lasso caught.
+            function syncMapSelection() {
+                selHalo.clearLayers();
+                if (multiSelection.size < 2) return;
+                let n = 0;
+                multiSelection.forEach((id) => {
+                    const node = findNode(id); if (!node || !node.layer || !drawnItems.hasLayer(node.layer) || n++ > 2000) return;
+                    const m = node.meta || {}, o = { color: '#65a30d', interactive: false };
+                    if (node.type === 'placemark' || node.type === 'los') { if (m.lat != null) selHalo.addLayer(L.circleMarker([m.lat, m.lng], Object.assign({ radius: 20, weight: 3, fillColor: '#65a30d', fillOpacity: 0.18 }, o))); }
+                    else if ((node.type === 'polygon' || node.type === 'measure-area') && m.points) selHalo.addLayer(L.polygon(m.points.map(llPair), Object.assign({ weight: 6, opacity: 0.7, fill: false }, o)));
+                    else if (m.points) selHalo.addLayer(L.polyline(m.points.map(llPair), Object.assign({ weight: 10, opacity: 0.45 }, o)));
+                });
+            }
+
             document.getElementById('tool-route').addEventListener('click', () => beginDraw('route'));
             document.getElementById('tool-los').addEventListener('click', () => beginLOS());
 
@@ -12875,7 +13041,8 @@ document.head.appendChild(s);})();</script>
                 // optional members for the car egg (EGG-HOOK route): other eggs ignore them
                 onRouteChange: (cb) => { if (typeof cb === 'function') eggRouteListeners.push(cb); },   // cb({ id, name, source: 'osrm'|'estimate', status, path:[[lat,lng]] }) on every route create / change
                 getRoute: eggRouteInfo,                                                                  // id -> { id, name, source, path, visible } or null (deleted)
-                lookupRoad: eggLookupRoad                                                                // ([lat,lng], [lat,lng]) -> Promise<[[lat,lng]] | null>, never saved
+                lookupRoad: eggLookupRoad,                                                               // ([lat,lng], [lat,lng]) -> Promise<[[lat,lng]] | null>, never saved
+                isWater: (lat, lng) => { try { return window.AEWater ? window.AEWater.isWater(lat, lng) : null; } catch (e) { return null; } }   // true water | false land | null unknown (no water-data/ plug-in, or no tile there)
             };
             (function loadDinoTracker() {
                 if (/[?&]egg=0\b/.test(location.search)) return;
@@ -12915,6 +13082,29 @@ document.head.appendChild(s);})();</script>
                     if (missing && !window.CarEgg && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') { e.preventDefault(); showToast('Car files not found (car-egg/)', 'fa-car'); }
                 });
             })();
+            // Water data (./water-data/): not an egg but the same kind of optional plug-in. Fetches OpenFreeMap tiles once, in the background, and keeps them in IndexedDB.
+            function applyWaterFlag() { try { if (window.AEWater) window.AEWater.show(!!FLAGS.showWater); } catch (e) {} }
+            (function loadWater() {
+                if (/[?&]egg=0\b/.test(location.search)) return;
+                ['water-data.js'].forEach((f) => {
+                    const s = document.createElement('script'); s.src = 'water-data/' + f; s.async = false;
+                    s.onload = applyWaterFlag;
+                    s.onerror = () => console.info('Water data not loaded: water-data/' + f + ' was not found. Andrew\'s Earth runs normally without it.');
+                    document.head.appendChild(s);
+                });
+            })();
+            // Ctrl+Shift+S stops every running easter egg (dinosaurs, dogfight, cars). It only takes the key when at least one egg is installed.
+            function eggsInstalled() { return !!(window.DinoTracker || window.SkyDogfight || window.CarEgg); }
+            function eggStopAll() {
+                let n = 0;
+                try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) { DinoEgg.clear(); n++; } } catch (e) {}
+                try { if (window.SkyDogfight && window.SkyDogfight.isRunning()) { window.SkyDogfight.stop(); n++; } } catch (e) {}
+                try { if (window.CarEgg && window.CarEgg.stop && window.CarEgg.stop()) n++; } catch (e) {}
+                showToast(n ? 'Easter eggs stopped' : 'No easter egg is running', 'fa-hand');
+            }
+            document.addEventListener('keydown', (e) => {
+                if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyS' && eggsInstalled()) { e.preventDefault(); eggStopAll(); }
+            });
             // EGG-HOOK:END loader
 
             // ==================== INLINE RENAME ====================
@@ -13186,6 +13376,7 @@ document.head.appendChild(s);})();</script>
                     ...(window.DinoTracker ? [{ title: 'Dino Tracker (easter egg, Alt+Shift+D)', icon: 'fa-dragon', run: () => window.DinoTracker.toggle() }] : []),   // EGG-HOOK palette
                     ...(window.SkyDogfight ? [{ title: 'Dogfight (easter egg, Alt+Shift+P)', icon: 'fa-plane', run: () => window.SkyDogfight.toggle() }] : []),
                     ...(window.CarEgg ? [{ title: 'Cars (easter egg, Alt+Shift+C)', icon: 'fa-car', run: () => window.CarEgg.toggle() }] : []),
+                    ...(eggsInstalled() ? [{ title: 'Stop all easter eggs (Ctrl+Shift+S)', icon: 'fa-hand', run: () => eggStopAll() }] : []),
                     { title: 'Import photos…', icon: 'fa-images', run: () => openPhotoImportDialog() },
                     { title: 'Show / hide minimap', icon: 'fa-map', run: () => setMinimap(!FLAGS.minimap) },
                     { title: 'Toggle snap to markers', icon: 'fa-magnet', run: () => { SETTINGS.snapToMarkers = !SETTINGS.snapToMarkers; saveSettings(); showToast('Snap to markers ' + (SETTINGS.snapToMarkers ? 'on' : 'off'), 'fa-magnet'); } },
@@ -13659,7 +13850,7 @@ document.head.appendChild(s);})();</script>
             const phMeta = document.getElementById('photo-meta'), phTitle = document.getElementById('photo-title'), phSub = document.getElementById('photo-sub');
 
             let _mmT = null;
-            function renderTree() { navObserve(navHist, currentFolderId); renderTree0(); try { syncRaised(); } catch (e) {} try { syncRouteHandles(); } catch (e) {} try { syncRouteConnectors(); } catch (e) {} clearTimeout(_mmT); _mmT = setTimeout(updateMinimapDots, 150); }
+            function renderTree() { navObserve(navHist, currentFolderId); renderTree0(); try { syncRaised(); } catch (e) {} try { syncRouteHandles(); } catch (e) {} try { syncRouteConnectors(); } catch (e) {} try { syncMapSelection(); } catch (e) {} clearTimeout(_mmT); _mmT = setTimeout(updateMinimapDots, 150); }
             function rebuildLayers() { rebuildLayers0(); }
             async function _doPersistTree() { return _doPersistTree0(); }
 
@@ -13927,6 +14118,15 @@ document.head.appendChild(s);})();</script>
                     { t: "changed", text: "Ctrl+K no longer opens the command palette over Settings" },
                     { t: "changed", text: "Escape in Settings clears the search first, then closes" },
                     { t: "added", text: "Cars easter egg: a car drives a route 30 seconds after you make or change it" },
+                    { t: "added", text: "Water data (OpenFreeMap) is fetched once and stored in this browser" },
+                    { t: "added", text: "Settings: show the water data on the map, to check it" },
+                    { t: "changed", text: "Dinosaurs no longer walk on water" },
+                    { t: "changed", text: "Path and route labels step aside from markers with a leader line" },
+                    { t: "added", text: "Select tool: drag a loop on the map to select items" },
+                    { t: "added", text: "Ctrl+A selects everything on the map (or in the open folder)" },
+                    { t: "added", text: "Ctrl+Shift+S stops every running easter egg" },
+                    { t: "changed", text: "Places right-click menu reordered; Copy coordinates and GeoJSON removed" },
+                    { t: "changed", text: "TAS LIST Orthophoto is now the default map" },
                     { t: "changed", text: "Properties: Display and protection now sits under Description" },
                     { t: "changed", text: "Planes fight until one side is wiped out, then survivors fly off" },
                     { t: "added", text: "The winner shows at the bottom of the page for 8 seconds" },
@@ -14134,7 +14334,7 @@ document.head.appendChild(s);})();</script>
                     const local = loadProviderLocal();
                     if (local && PROVIDERS[local]) return local;
                     if (SETTINGS.provider && PROVIDERS[SETTINGS.provider]) return SETTINGS.provider;
-                    return 'satellite';
+                    return 'list-ortho';                                    // 1.8.0: TAS LIST Orthophoto is the default basemap
                 })();
 
                 if (currentLayer && map.hasLayer(currentLayer)) map.removeLayer(currentLayer);

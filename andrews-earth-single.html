@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   ============================================================
-  BUILD: 2026-11-30 01:04:48 (local)
+  BUILD: 2026-12-01 16:07:08 (local)
   ------------------------------------------------------------
   MAINTENANCE RULE — READ BEFORE EDITING THIS FILE:
   Whenever the code in this file is modified in any way,
@@ -42,6 +42,11 @@
   calls eggRouteNotify; the host publishes onRouteChange / getRoute /
   lookupRoad). Without that folder the app runs normally. Read
   car-egg/README-AI.md before touching it.
+  WATER DATA (not an egg, same kind of plug-in) lives in ./water-data/
+  (water-data.js, README-AI.md). Loader: loadWater. Host: isWater(lat,lng)
+  and the Settings rows "Show water data on the map" / "Fetch water data
+  again" (shown only when the plug-in is loaded). Without that folder the app
+  runs normally and the dinosaurs simply have no water test.
   ------------------------------------------------------------
   CHANGELOG — every code change needs an entry. Search this file for
   "CHANGELOG:START": bump APP_VERSION and add an entry at the TOP of
@@ -3155,6 +3160,7 @@ return {
      - follow camera, dinosaur list, settings (saved in localStorage under "ae.dino.*"), terrain check (no walking in water)
    WHAT IT NEEDS FROM index.html (window.AE_EGG_HOST, apiVersion 1):
      map, mapAreaEl, editorPanel, closeEditorPanel(), showToast(msg, icon), getElevation(lat,lng), syncDock(), overlayPanelIds[]
+     optional: isWater(lat,lng) -> true | false | null (the water-data/ plug-in; dinosaurs do not walk on water)
      plus the CSS classes/variables of Andrew's Earth (.editor-panel, .editor-tabs, .editor-tab, .toggle-row, --accent ...)
    If index.html changes one of those, update this file to match (or the AE_EGG_HOST object so it keeps its meaning).
    ===================================================================================================== */
@@ -3303,7 +3309,7 @@ return {
             function closeEggPanel() { eggPanel.classList.remove('open'); if (eggFollow) eggSetFollow(false); }
             function toggleEggPanel() { eggPanelOpen() ? closeEggPanel() : openEggPanel(); }
             window.DinoTracker = { version: 1, toggle: toggleEggPanel, open: openEggPanel, close: closeEggPanel, isOpen: eggPanelOpen };
-            window.DinoTracker.debug = { rect: eggVisibleRect, proj: (ll) => map.latLngToContainerPoint(ll), zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }) };   // small debug/test hooks
+            window.DinoTracker.debug = { rect: eggVisibleRect, proj: (ll) => map.latLngToContainerPoint(ll), zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }), walkable: (lat, lng) => eggWalkable(lat, lng) };   // small debug/test hooks
             document.getElementById('egg-panel-close').addEventListener('click', closeEggPanel);
             new MutationObserver(() => { if (editorPanel.classList.contains('open') && eggPanelOpen()) closeEggPanel(); })
                 .observe(editorPanel, { attributes: true, attributeFilter: ['class'] });
@@ -3433,8 +3439,16 @@ return {
                 const sc = +eggStore.get('scale', DinoEgg.displayScale), tm = +eggStore.get('time', DinoEgg.timeScale);
                 eggSc.value = sc; eggTm.value = tm; DinoEgg.set({ displayScale: sc, timeScale: tm });
                 document.getElementById('egg-scale-val').textContent = sc.toFixed(1) + '×'; document.getElementById('egg-time-val').textContent = tm + '×';
-                // keep dinosaurs out of water: terrain from loaded HGT tiles (no terrain loaded = no restriction)
-                DinoEgg.setWalkable((lat, lng) => { let e = null; try { e = getElevation(lat, lng); } catch (err) {} return e === null || e === undefined || isNaN(e) || e > 0.5; });
+                DinoEgg.setWalkable(eggWalkable);
+            }
+            // Keep dinosaurs out of water. Two independent sources, either can say no; "unknown" always means walkable:
+            //  1. the optional OpenFreeMap water data (water-data/, host.isWater: true = water, false = land, null = not loaded / outside the stored area)
+            //  2. terrain at or below sea level from loaded HGT tiles (host.getElevation)
+            function eggWalkable(lat, lng) {
+                let w = null; try { w = AEH.isWater ? AEH.isWater(lat, lng) : null; } catch (err) {}
+                if (w === true) return false;
+                let e = null; try { e = getElevation(lat, lng); } catch (err) {}
+                return e === null || e === undefined || isNaN(e) || e > 0.5;
             }
             setTimeout(startEgg, 1500);
 
@@ -3744,10 +3758,304 @@ window.CAR_SPRITES = {
         if (e.key === 'Escape' && isOpen()) { e.preventDefault(); e.stopPropagation(); close(); }          // Esc closes only this panel
     }, true);
 
+    // Stops a drive in progress and cancels every pending 30 s timer (the next route change arms it again). True if anything was stopped.
+    function stopAll() { const had = !!scene || timers.size > 0; timers.forEach((t, id) => clearTimer(id)); if (scene) stopScene(); status(); return had; }
     window.CarEgg = {
-        version: 1, toggle, open, close, isOpen,
+        version: 1, toggle, open, close, isOpen, stop: stopAll,
         debug: { prefs: P, zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }), scene: () => scene, setDelay(ms) { DELAY_MS = +ms; }, pending: () => timers.size, play: (id) => { const i = AEH.getRoute(id); return i ? play(i) : false; } }
     };
+})();
+
+</script>
+<script type="text/plain" data-embedded="water-data.js">
+/* =====================================================================================================
+   WATER DATA (optional plug-in). Lives OUTSIDE index.html, in ./water-data/. The app runs normally without this file.
+   What it does:
+   - ONCE, in the background after the page loads, fetches the OpenFreeMap vector tiles in WATER_REQUEST (20 tiles at zoom 8 over Tasmania),
+     keeps the raw tiles in this browser's IndexedDB ("ae-water") and never fetches them again unless asked (Settings > Map display).
+   - Decodes the "water" layer (sea, lakes, wide rivers) with its own small vector-tile reader (no libraries).
+   - isWater(lat, lng) -> true (water) | false (land) | null (no data for that place). Easter eggs use it (the dinosaurs do not walk on water).
+   - show(true) draws the stored water over the map with the tile borders, so you can check it was sourced correctly (Settings toggle).
+   Needs from the page: Leaflet (global L) and window.AE_EGG_HOST (map, showToast). Silent if either is missing.
+   ===================================================================================================== */
+(function () {
+    'use strict';
+    /* WATER-PURE:START */
+    // The request this module makes: exactly the export in water-request-ofm.txt (map zoom 8, this view, 20 tiles).
+    const WATER_REQUEST = { zoom: 8, west: 143.64075, south: -43.63608, east: 149.73816, north: -40.62646,
+        indexUrl: 'https://tiles.openfreemap.org/planet', layer: 'water' };
+    const lngToX = (lng, z) => (lng + 180) / 360 * Math.pow(2, z);
+    const latToY = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z); };
+    const xToLng = (x, z) => x / Math.pow(2, z) * 360 - 180;
+    const yToLat = (y, z) => { const n = Math.PI - 2 * Math.PI * y / Math.pow(2, z); return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
+    function waterTileList(req) {                                          // [{ z, x, y, key }] covering the view, west to east then north to south
+        req = req || WATER_REQUEST;
+        const z = req.zoom, x0 = Math.floor(lngToX(req.west, z)), x1 = Math.floor(lngToX(req.east, z)), y0 = Math.floor(latToY(req.north, z)), y1 = Math.floor(latToY(req.south, z)), out = [];
+        for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push({ z, x, y, key: z + '/' + x + '/' + y });
+        return out;
+    }
+    const waterTileUrl = (template, t) => template.replace('{z}', t.z).replace('{x}', t.x).replace('{y}', t.y);
+
+    // ---- Mapbox Vector Tile reader (protobuf). Reads only the layer asked for. ----
+    function pbfVarint(st) {                                              // returns a Number (exact up to 2^53)
+        let r = 0, m = 1, b;
+        do { b = st.b[st.p++]; r += (b & 0x7f) * m; m *= 128; } while (b & 0x80 && st.p < st.b.length);
+        return r;
+    }
+    const pbfSkip = (st, wt) => { if (wt === 0) pbfVarint(st); else if (wt === 1) st.p += 8; else if (wt === 2) { const l = pbfVarint(st); st.p += l; } else if (wt === 5) st.p += 4; else throw new Error('bad wire type ' + wt); };
+    function pbfString(b, s, e) { let out = ''; for (let i = s; i < e; i++) out += String.fromCharCode(b[i]); try { return decodeURIComponent(escape(out)); } catch (err) { return out; } }
+    function mvtValue(b, s, e) {                                           // a Value message -> string | number | boolean
+        const st = { b, p: s };
+        while (st.p < e) {
+            const tag = pbfVarint(st), f = tag >> 3, wt = tag & 7;
+            if (f === 1 && wt === 2) { const l = pbfVarint(st), v = pbfString(b, st.p, st.p + l); st.p += l; return v; }
+            if (f === 7 && wt === 0) return !!pbfVarint(st);
+            if ((f === 4 || f === 5 || f === 6) && wt === 0) { const n = pbfVarint(st); return f === 6 ? (n % 2 ? -(n + 1) / 2 : n / 2) : n; }
+            if (f === 3 && wt === 1) { const v = new DataView(b.buffer, b.byteOffset + st.p, 8).getFloat64(0, true); st.p += 8; return v; }
+            if (f === 2 && wt === 5) { const v = new DataView(b.buffer, b.byteOffset + st.p, 4).getFloat32(0, true); st.p += 4; return v; }
+            pbfSkip(st, wt);
+        }
+        return null;
+    }
+    function mvtGeometry(nums) {                                          // command stream -> rings [[x, y], ...] in tile units (rings are not repeated at the end)
+        let i = 0, x = 0, y = 0, cur = null; const rings = [];
+        while (i < nums.length) {
+            const ci = nums[i++], cmd = ci & 7, len = Math.floor(ci / 8);
+            for (let k = 0; k < len; k++) {
+                if (cmd === 1 || cmd === 2) {
+                    const dx = nums[i++], dy = nums[i++];
+                    x += (dx % 2 ? -(dx + 1) / 2 : dx / 2); y += (dy % 2 ? -(dy + 1) / 2 : dy / 2);
+                    if (cmd === 1) { if (cur) rings.push(cur); cur = [[x, y]]; } else if (cur) cur.push([x, y]);
+                }
+            }
+            if (cmd === 7 && cur) { rings.push(cur); cur = null; }
+        }
+        if (cur) rings.push(cur);
+        return rings;
+    }
+    // bytes -> { extent, features: [{ type: 1 point | 2 line | 3 polygon, props, rings }] } for one layer, or null if the tile has no such layer
+    function decodeMvtLayer(bytes, layerName) {
+        const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), st = { b, p: 0 };
+        while (st.p < b.length) {
+            const tag = pbfVarint(st), f = tag >> 3, wt = tag & 7;
+            if (f !== 3 || wt !== 2) { pbfSkip(st, wt); continue; }
+            const len = pbfVarint(st), end = st.p + len;
+            // peek the layer name (field 1) before decoding the rest
+            const ls = { b, p: st.p }; let name = null;
+            while (ls.p < end) { const t = pbfVarint(ls), ff = t >> 3, ww = t & 7; if (ff === 1 && ww === 2) { const l = pbfVarint(ls); name = pbfString(b, ls.p, ls.p + l); break; } pbfSkip(ls, ww); }
+            if (name !== layerName) { st.p = end; continue; }
+            const keys = [], vals = [], feats = []; let extent = 4096;
+            const q = { b, p: st.p };
+            while (q.p < end) {
+                const t = pbfVarint(q), ff = t >> 3, ww = t & 7;
+                if (ff === 3 && ww === 2) { const l = pbfVarint(q); keys.push(pbfString(b, q.p, q.p + l)); q.p += l; }
+                else if (ff === 4 && ww === 2) { const l = pbfVarint(q); vals.push(mvtValue(b, q.p, q.p + l)); q.p += l; }
+                else if (ff === 5 && ww === 0) extent = pbfVarint(q);
+                else if (ff === 2 && ww === 2) { const l = pbfVarint(q); feats.push([q.p, q.p + l]); q.p += l; }
+                else pbfSkip(q, ww);
+            }
+            const features = feats.map(([s, e]) => {
+                const fs = { b, p: s }; let type = 0, tags = [], geom = [];
+                while (fs.p < e) {
+                    const t = pbfVarint(fs), ff = t >> 3, ww = t & 7;
+                    if (ff === 3 && ww === 0) type = pbfVarint(fs);
+                    else if ((ff === 2 || ff === 4) && ww === 2) { const l = pbfVarint(fs), stop = fs.p + l, arr = ff === 2 ? tags : geom; while (fs.p < stop) arr.push(pbfVarint(fs)); }
+                    else pbfSkip(fs, ww);
+                }
+                const props = {}; for (let i = 0; i + 1 < tags.length; i += 2) props[keys[tags[i]]] = vals[tags[i + 1]];
+                return { type, props, rings: mvtGeometry(geom) };
+            });
+            return { extent, features };
+        }
+        return null;
+    }
+    const ringArea = (r) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
+    // rings -> [{ outer, holes }]. The first ring decides which winding is "outer" (the same rule as Mapbox's own reader); per the spec that is positive area in tile units.
+    function groupPolygons(rings) {
+        const out = []; let sign = 0;
+        for (const r of rings) {
+            if (r.length < 3) continue;
+            const a = ringArea(r); if (!a) continue;
+            if (!sign) sign = a > 0 ? 1 : -1;
+            if (a * sign > 0 || !out.length) out.push({ outer: r, holes: [] }); else out[out.length - 1].holes.push(r);
+        }
+        return out;
+    }
+    // a decoded layer in tile z/x/y -> polygons in [lng, lat] with a bounding box: [{ cls, bbox:[w,s,e,n], outer, holes }]
+    function tilePolygons(layer, z, x, y) {
+        const out = [], ext = layer.extent || 4096;
+        const ll = (p) => [xToLng(x + p[0] / ext, z), yToLat(y + p[1] / ext, z)];
+        for (const f of layer.features) {
+            if (f.type !== 3) continue;
+            for (const g of groupPolygons(f.rings)) {
+                const outer = g.outer.map(ll); let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+                for (const p of outer) { if (p[0] < w) w = p[0]; if (p[0] > e) e = p[0]; if (p[1] < s) s = p[1]; if (p[1] > n) n = p[1]; }
+                out.push({ cls: f.props && f.props['class'] || '', bbox: [w, s, e, n], outer, holes: g.holes.map(h => h.map(ll)) });
+            }
+        }
+        return out;
+    }
+    function pointInRing(ring, lng, lat) {
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+            const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+            if (((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi)) inside = !inside;
+        }
+        return inside;
+    }
+    // tiles = Map(key -> { polys }). true = water, false = land, null = no tile stored for that place.
+    function waterAt(tiles, z, lat, lng) {
+        if (!(lat > -85.05 && lat < 85.05) || !isFinite(lng)) return null;
+        const t = tiles.get(z + '/' + Math.floor(lngToX(lng, z)) + '/' + Math.floor(latToY(lat, z)));
+        if (!t) return null;
+        for (const p of t.polys) {
+            const b = p.bbox; if (lng < b[0] || lng > b[2] || lat < b[1] || lat > b[3]) continue;
+            if (!pointInRing(p.outer, lng, lat)) continue;
+            let hole = false; for (const h of p.holes) if (pointInRing(h, lng, lat)) { hole = true; break; }
+            if (!hole) return true;
+        }
+        return false;
+    }
+    /* WATER-PURE:END */
+    window.WaterPure = { WATER_REQUEST, waterTileList, waterTileUrl, decodeMvtLayer, groupPolygons, tilePolygons, pointInRing, waterAt, lngToX, latToY, xToLng, yToLat };   // tests
+
+    /* ===== everything below needs the page (IndexedDB, fetch, Leaflet). Silent if anything is missing. ===== */
+    const AEH = window.AE_EGG_HOST;
+    if (!AEH || !AEH.map || typeof L === 'undefined' || typeof indexedDB === 'undefined' || /[?&]egg=0\b/.test(location.search)) return;
+    const map = AEH.map, Z = WATER_REQUEST.zoom, TILES = waterTileList();
+    const S = { phase: 'idle', stored: 0, total: TILES.length, polygons: 0, version: '', fetchedAt: 0, message: '' };
+    const tiles = new Map(), readyCbs = [], cache = new Map();
+    let db = null, loading = null;
+
+    /* ---------- IndexedDB (own database, so the app's own storage is untouched) ---------- */
+    const idb = (mode, fn) => new Promise((res, rej) => { const tx = db.transaction('kv', mode), r = fn(tx.objectStore('kv')); tx.oncomplete = () => res(r && r.result); tx.onerror = tx.onabort = () => rej(tx.error); });
+    const kvGet = (k) => idb('readonly', (st) => st.get(k)), kvPut = (k, v) => idb('readwrite', (st) => st.put(v, k)), kvClear = () => idb('readwrite', (st) => st.clear());
+    const openDb = () => new Promise((res, rej) => { const r = indexedDB.open('ae-water', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const gunzipIfNeeded = async (buf) => {                               // servers normally send tiles already decompressed by the browser; handle raw gzip too
+        const u = new Uint8Array(buf);
+        if (u[0] === 0x1f && u[1] === 0x8b && typeof DecompressionStream !== 'undefined') return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        return buf;
+    };
+
+    function decodeAll(raw) {                                              // Map key -> ArrayBuffer  =>  tiles with polygons
+        tiles.clear(); cache.clear(); let n = 0;
+        for (const t of TILES) {
+            const buf = raw.get(t.key); if (!buf) continue;
+            let layer = null; try { layer = decodeMvtLayer(buf, WATER_REQUEST.layer); } catch (e) { layer = null; }
+            const polys = layer ? tilePolygons(layer, t.z, t.x, t.y) : [];     // a tile with no water layer is all land
+            tiles.set(t.key, { polys }); n += polys.length;
+        }
+        S.polygons = n;
+    }
+    async function fetchIndex() {
+        const r = await fetch(WATER_REQUEST.indexUrl, { headers: { Accept: 'application/json' } });
+        if (!r.ok) throw new Error('index ' + r.status);
+        const j = await r.json(), tpl = j && j.tiles && j.tiles[0];
+        if (!tpl || tpl.indexOf('{z}') < 0 || tpl.indexOf('{x}') < 0 || tpl.indexOf('{y}') < 0) throw new Error('no tile template');
+        return tpl;
+    }
+    async function load(force) {
+        if (loading && !force) return loading;
+        loading = (async () => {
+            S.phase = 'loading'; S.message = '';
+            try {
+                db = db || await openDb();
+                if (force) await kvClear();
+                const meta = await kvGet('meta'), raw = new Map();
+                for (const t of TILES) { const b = await kvGet('tile:' + t.key); if (b) raw.set(t.key, b); }
+                S.stored = raw.size; S.version = meta && meta.version || ''; S.fetchedAt = meta && meta.fetchedAt || 0;
+                if (raw.size < TILES.length) {                                // fetch ONLY what is missing
+                    if (typeof navigator !== 'undefined' && navigator.onLine === false) { S.phase = 'offline'; S.message = 'Offline: the water data will be fetched when you are online.'; }
+                    else {
+                        S.phase = 'fetching';
+                        let tpl = meta && meta.template || await fetchIndex(), fresh = !(meta && meta.template);
+                        const todo = TILES.filter(t => !raw.has(t.key)); let idx = 0;
+                        const worker = async () => {
+                            while (idx < todo.length) {
+                                const t = todo[idx++];
+                                let r = await fetch(waterTileUrl(tpl, t));
+                                if (r.status === 404 && !fresh) { tpl = await fetchIndex(); fresh = true; r = await fetch(waterTileUrl(tpl, t)); }   // the stored version was retired
+                                if (r.status === 404) { raw.set(t.key, new ArrayBuffer(0)); await kvPut('tile:' + t.key, new ArrayBuffer(0)); S.stored = raw.size; continue; }   // no tile there: all land
+                                if (!r.ok) throw new Error('tile ' + t.key + ' ' + r.status);
+                                const buf = await gunzipIfNeeded(await r.arrayBuffer());
+                                await kvPut('tile:' + t.key, buf); raw.set(t.key, buf); S.stored = raw.size;
+                            }
+                        };
+                        await Promise.all([worker(), worker(), worker(), worker()]);
+                        const m = /\/planet\/([^/]+)\//.exec(tpl);
+                        S.version = m ? m[1] : ''; S.fetchedAt = Date.now();
+                        await kvPut('meta', { template: tpl, version: S.version, fetchedAt: S.fetchedAt, zoom: Z, bbox: [WATER_REQUEST.west, WATER_REQUEST.south, WATER_REQUEST.east, WATER_REQUEST.north], tiles: TILES.map(t => t.key) });
+                    }
+                }
+                decodeAll(raw);
+                if (S.phase !== 'offline') S.phase = raw.size >= TILES.length ? 'ready' : 'partial';
+                if (tiles.size) readyCbs.forEach(cb => { try { cb(); } catch (e) {} });
+                redraw();
+            } catch (err) {
+                S.phase = 'error'; S.message = (err && err.message) || String(err);
+                if (tiles.size) { S.phase = 'partial'; }
+            }
+            loading = null; return S;
+        })();
+        return loading;
+    }
+
+    /* ---------- the lookup (cached: the dinosaurs ask many times a second) ---------- */
+    function isWater(lat, lng) {
+        if (!tiles.size) return null;
+        const k = Math.round(lat * 20000) + ',' + Math.round(lng * 20000);
+        let v = cache.get(k); if (v !== undefined) return v;
+        v = waterAt(tiles, Z, lat, lng);
+        if (cache.size > 6000) cache.clear(); cache.set(k, v); return v;
+    }
+
+    /* ---------- the verification layer: stored water in blue, tile borders dashed, each tile labelled z/x/y ---------- */
+    let canvas = null, shown = false;
+    const pane = map.getPane('aeWater') || (() => { const p = map.createPane('aeWater'); p.style.zIndex = 350; p.style.pointerEvents = 'none'; return p; })();
+    function redraw() {
+        if (!shown || !canvas) return;
+        const size = map.getSize(), dpr = window.devicePixelRatio || 1;
+        if (canvas.width !== Math.round(size.x * dpr) || canvas.height !== Math.round(size.y * dpr)) { canvas.width = Math.round(size.x * dpr); canvas.height = Math.round(size.y * dpr); canvas.style.width = size.x + 'px'; canvas.style.height = size.y + 'px'; }
+        L.DomUtil.setPosition(canvas, map.containerPointToLayerPoint([0, 0]));
+        const g = canvas.getContext('2d'), tl = map.containerPointToLayerPoint([0, 0]);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, size.x, size.y);
+        const P = (lng, lat) => { const p = map.latLngToLayerPoint([lat, lng]); return [p.x - tl.x, p.y - tl.y]; };
+        for (const t of TILES) {
+            const rec = tiles.get(t.key), w = xToLng(t.x, Z), e = xToLng(t.x + 1, Z), n = yToLat(t.y, Z), s = yToLat(t.y + 1, Z);
+            const a = P(w, n), b = P(e, n), c = P(e, s), d = P(w, s);
+            if (Math.max(a[0], b[0], c[0], d[0]) < 0 || Math.min(a[0], b[0], c[0], d[0]) > size.x || Math.max(a[1], b[1], c[1], d[1]) < 0 || Math.min(a[1], b[1], c[1], d[1]) > size.y) continue;
+            g.save(); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(c[0], c[1]); g.lineTo(d[0], d[1]); g.closePath(); g.clip();      // each tile only paints inside itself: no doubled seams
+            if (rec) {
+                g.beginPath();
+                for (const p of rec.polys) for (const ring of [p.outer].concat(p.holes)) { ring.forEach((q, i) => { const xy = P(q[0], q[1]); if (i) g.lineTo(xy[0], xy[1]); else g.moveTo(xy[0], xy[1]); }); g.closePath(); }
+                g.fillStyle = 'rgba(14,165,233,0.38)'; g.fill('evenodd'); g.strokeStyle = 'rgba(3,105,161,0.9)'; g.lineWidth = 1; g.stroke();
+            }
+            g.restore();
+            g.save(); g.setLineDash([6, 5]); g.strokeStyle = rec ? 'rgba(15,23,42,0.55)' : 'rgba(220,38,38,0.8)'; g.lineWidth = 1;
+            g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(c[0], c[1]); g.lineTo(d[0], d[1]); g.closePath(); g.stroke(); g.restore();
+            g.font = '11px system-ui, sans-serif'; g.fillStyle = 'rgba(15,23,42,0.85)'; g.fillText(t.key + (rec ? '' : ' (missing)'), a[0] + 6, a[1] + 14);
+        }
+    }
+    function show(on) {
+        on = !!on; if (on === shown) return;
+        shown = on;
+        if (on) {
+            canvas = document.createElement('canvas'); canvas.className = 'leaflet-zoom-hide'; canvas.style.position = 'absolute'; pane.appendChild(canvas);
+            map.on('moveend zoomend resize', redraw); map.on('zoomstart', () => { if (canvas) canvas.style.opacity = 0; }); map.on('zoomend', () => { if (canvas) canvas.style.opacity = 1; });
+            redraw();
+        } else {
+            map.off('moveend zoomend resize', redraw); if (canvas && canvas.parentNode) canvas.parentNode.removeChild(canvas); canvas = null;
+        }
+    }
+
+    window.AEWater = {
+        version: 1, isWater, show, isShown: () => shown, status: () => Object.assign({}, S), ready: () => tiles.size > 0, onReady: (cb) => { if (tiles.size) cb(); else readyCbs.push(cb); },
+        refetch: () => load(true), load,
+        debug: { tiles: () => tiles, request: WATER_REQUEST, tileList: TILES }
+    };
+    // First page load: fetch in the background once the page has settled. Next loads read the stored tiles from IndexedDB and fetch nothing.
+    const start = () => load();
+    if (window.requestIdleCallback) setTimeout(() => requestIdleCallback(start, { timeout: 6000 }), 2500); else setTimeout(start, 3500);
 })();
 
 </script>
@@ -5123,6 +5431,8 @@ window.CAR_SPRITES = {
         <div class="map-area">
             <div id="map"></div>
             <div class="map-tools" id="map-tools">
+                <button class="map-tool" id="tool-lasso" title="Select items on the map: drag a loop around them (Shift adds, Esc cancels). Ctrl+A selects everything on the map."><i class="fas fa-object-group"></i> Select</button>
+                <span class="map-tool-sep" role="separator"></span>
                 <button class="map-tool" id="tool-placemark"><i class="fas fa-map-pin"></i> Placemark</button>
                 <button class="map-tool" id="tool-path"><i class="fas fa-route"></i> Path</button>
                 <button class="map-tool" id="tool-polygon"><i class="fas fa-draw-polygon"></i> Polygon</button>
@@ -5230,7 +5540,7 @@ window.CAR_SPRITES = {
         <button class="sb-seg" id="sb-minimap" title="Show or hide the minimap"><i class="fas fa-map"></i> Minimap</button>
         <span class="sb-seg sb-progress" id="sb-progress" hidden><span id="sb-progress-label"></span><span class="sb-progress-track"><span class="sb-progress-fill" id="sb-progress-fill"></span></span></span>
         <div class="terrain-status" id="terrain-status"><i class="fas fa-circle" style="font-size: 0.5rem; color: var(--text-3);"></i> No terrain loaded</div>
-        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-11-30 01:04:48</span>
+        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-12-01 16:07:08</span>
     </div>
 
     <input type="file" id="file-input" accept=".hgt,.HGT" multiple style="display:none">
@@ -5356,6 +5666,7 @@ window.CAR_SPRITES = {
                 liveDraw: true,
                 showAllHeatmaps: false,
                 showMapLabels: true,            // labels are always on; each item has its own Label switch
+                showWater: false,               // Settings > Map display: draw the stored OpenFreeMap water data on the map (to check it was sourced correctly)
                 mapLabelSize: 12,
                 mapLabelOffsetX: 10,
                 mapLabelOffsetY: 0,
@@ -5575,7 +5886,7 @@ window.CAR_SPRITES = {
             }
 
             // ==================== APP SETTINGS ====================
-            const SETTINGS = { snapToMarkers: true, snapPixels: 20, subrailWidth: 320, provider: 'satellite', theme: 'system', profileHeight: 320 };
+            const SETTINGS = { snapToMarkers: true, snapPixels: 20, subrailWidth: 320, provider: 'list-ortho', theme: 'system', profileHeight: 320 };
             function loadSettings() {
                 return dbGet('settings', 'app').then(rec => {
                     if (rec && rec.value) Object.assign(SETTINGS, rec.value);
@@ -6303,7 +6614,7 @@ window.CAR_SPRITES = {
             };
 
             let currentLayer = null;
-            let currentProviderKey = 'satellite';
+            let currentProviderKey = 'list-ortho';
             // ---- custom map services ----
             // Custom services are added, edited and deleted in the Layers panel (SETTINGS.customServices, saved in this browser only) and are
             // shown in the Layers list (Base and Overlay).
@@ -7807,7 +8118,7 @@ window.CAR_SPRITES = {
                 const near = Math.max(gap, iconHalf + 2);
                 for (const it of items) {
                     const w = it.w, h = it.h;
-                    const cands = [{ dx: offX, dy: offY - h / 2 }];                        // the plain position first
+                    const cands = [it.plain || { dx: offX, dy: offY - h / 2 }];            // the plain position first (a label centred on its anchor passes its own)
                     for (let k = 1; k <= 6; k++) {
                         const r = near + (k - 1) * Math.max(10, h);
                         cands.push({ dx: r, dy: -h / 2 }, { dx: -r - w, dy: -h / 2 }, { dx: -w / 2, dy: -r - h }, { dx: -w / 2, dy: r });
@@ -7838,46 +8149,55 @@ window.CAR_SPRITES = {
             function runCallouts() {
                 if (!FLAGS.showMapLabels || !mapLabelGroup) return;
                 const cfg = mapLabelCfg();
-                const items = [], labs = [], obstacles = [];
+                const mItems = [], pItems = [], mLabs = [], pLabs = [], icons = [];
                 labelCache.forEach((ent, id) => {
                     const el = ent.marker && ent.marker.getElement && ent.marker.getElement();
                     const lab = el && el.querySelector('[data-ae-lab]');
                     if (!lab) return;
                     const centred = ent.kind !== 'placemark';
                     if (!centred) { lab.style.left = cfg.offX + 'px'; lab.style.top = cfg.offY + 'px'; }          // back to the plain position
+                    else { lab.style.left = '0px'; lab.style.top = '0px'; }
                     const old = el.querySelector('.ae-leader'); if (old) old.remove();
                     const p = map.latLngToContainerPoint([ent.lat, ent.lng]);
                     const w = lab.offsetWidth, h = lab.offsetHeight;
-                    if (ent.kind === 'placemark') { items.push({ id, x: p.x, y: p.y, w, h }); labs.push({ id, lab, el }); }
-                    else obstacles.push({ x: p.x - w / 2, y: p.y - h / 2, w, h });      // path labels sit centred over the path and stay put; marker labels avoid them
+                    if (centred) { pItems.push({ id, x: p.x, y: p.y, w, h, plain: { dx: -w / 2, dy: -h / 2 } }); pLabs.push({ id, lab, w, h }); }   // path, route and area labels: centred on the line
+                    else { mItems.push({ id, x: p.x, y: p.y, w, h }); mLabs.push({ id, lab, w, h }); }
                 });
-                if (!items.length) return;
+                if (!mItems.length && !pItems.length) return;
                 const size = map.getSize();
-                (function icons(nodes) {
+                (function iconsOf(nodes) {                                     // marker icons are obstacles for every label: placemarks and link ends
                     for (const n of nodes) {
-                        if (n.type === 'placemark' && n.visible !== false && n.meta.lat != null && n.layer && n.layer._map) {
+                        if ((n.type === 'placemark' || n.type === 'los') && n.visible !== false && n.meta.lat != null && n.layer && n.layer._map) {
                             const p = map.latLngToContainerPoint([n.meta.lat, n.meta.lng]);
-                            if (p.x > -40 && p.y > -40 && p.x < size.x + 40 && p.y < size.y + 40) obstacles.push({ x: p.x - 9, y: p.y - 9, w: 18, h: 18 });
+                            if (p.x > -40 && p.y > -40 && p.x < size.x + 40 && p.y < size.y + 40) icons.push({ x: p.x - 9, y: p.y - 9, w: 18, h: 18 });
                         }
-                        if (n.children) icons(n.children);
+                        if (n.children) iconsOf(n.children);
                     }
                 })(treeNodes);
-                if (obstacles.length > 6000) return;
-                const res = placeCallouts(items, obstacles, { offX: cfg.offX, offY: cfg.offY, gap: Math.max(cfg.offX, 10), iconHalf: 9, leaderMin: 14, maxItems: 2000 });
-                if (res.skipped) return;            // too many labels: plain labels
-                labs.forEach(({ id, lab, el }) => {
-                    const r = res.out[id];
-                    if (!r || !r.moved) return;
-                    const h = lab.offsetHeight;
-                    lab.style.left = r.dx + 'px';
-                    lab.style.top = (r.dy + h / 2) + 'px';             // the label is centred on its top by translateY(-50%)
-                    if (r.leader) {
-                        const len = Math.sqrt(r.lx * r.lx + r.ly * r.ly), ang = Math.atan2(r.ly, r.lx) * 180 / Math.PI;
-                        const ln = document.createElement('div');
-                        ln.className = 'ae-leader';
-                        ln.style.cssText = 'position:absolute;left:0;top:0;height:0;border-top:1px solid rgba(71,85,105,0.85);pointer-events:none;transform-origin:0 0;width:' + len.toFixed(1) + 'px;transform:rotate(' + ang.toFixed(1) + 'deg);';
-                        lab.parentNode.insertBefore(ln, lab);
-                    }
+                if (icons.length > 6000) return;
+                const opts = { offX: cfg.offX, offY: cfg.offY, gap: Math.max(cfg.offX, 10), iconHalf: 9, leaderMin: 14, maxItems: 2000 };
+                // 1) path labels first: they keep their place on the line unless a marker icon is under them, then they step aside with a leader line
+                const pres = pItems.length ? placeCallouts(pItems, icons, opts) : { skipped: false, out: {} };
+                const fixed = icons.slice();
+                pItems.forEach(it => { const r = pres.out[it.id]; fixed.push({ x: it.x + (r ? r.dx : -it.w / 2), y: it.y + (r ? r.dy : -it.h / 2), w: it.w, h: it.h }); });
+                // 2) marker labels avoid the icons and the path labels
+                const mres = mItems.length ? placeCallouts(mItems, fixed, opts) : { skipped: false, out: {} };
+                const leader = (lab, r) => {
+                    const len = Math.sqrt(r.lx * r.lx + r.ly * r.ly), ang = Math.atan2(r.ly, r.lx) * 180 / Math.PI;
+                    const ln = document.createElement('div');
+                    ln.className = 'ae-leader';
+                    ln.style.cssText = 'position:absolute;left:0;top:0;height:0;border-top:1px solid rgba(71,85,105,0.85);pointer-events:none;transform-origin:0 0;width:' + len.toFixed(1) + 'px;transform:rotate(' + ang.toFixed(1) + 'deg)';
+                    lab.parentNode.insertBefore(ln, lab);
+                };
+                if (!pres.skipped) pLabs.forEach(({ id, lab, w, h }) => {
+                    const r = pres.out[id]; if (!r || !r.moved) return;
+                    lab.style.left = (r.dx + w / 2) + 'px'; lab.style.top = (r.dy + h / 2) + 'px';      // centred labels: left/top are the centre
+                    if (r.leader) leader(lab, r);
+                });
+                if (!mres.skipped) mLabs.forEach(({ id, lab, h }) => {            // too many labels: plain labels
+                    const r = mres.out[id]; if (!r || !r.moved) return;
+                    lab.style.left = r.dx + 'px'; lab.style.top = (r.dy + h / 2) + 'px';             // the label is centred on its top by translateY(-50%)
+                    if (r.leader) leader(lab, r);
                 });
             }
 
@@ -9211,24 +9531,52 @@ window.CAR_SPRITES = {
                 const isFolder = (t === 'folder' || t === 'kml');
                 const isShape = ['path', 'measure', 'polygon', 'measure-area'].includes(t);
                 const isPoint = (t === 'placemark' || t === 'los') && node.meta && node.meta.lat != null && node.meta.lng != null;
-                const canGeoJSON = ['placemark', 'path', 'polygon', 'measure', 'measure-area', 'los', 'folder', 'kml'].includes(t);
                 const groups = [];
+                // Order (1.8.0): Edit, Rename, Zoom to, Copy | Hide, Hide labels, Lock, Bring to front, Send to back | (folders: new folder, import, paste) |
+                // Move to, Archive, Export, Delete | Path profile, Reverse direction (shapes only; Link profile and Recalculate route sit with them).
 
-                // 0 - display and protection (shared with the map, the selection menu and the properties panel)
-                groups.push(flagMenuItems([node]));
-
-                // 1 - open / find
-                groups.push([
+                // 1 - open / find / copy
+                const open = [
                     { label: 'Edit…', icon: 'fa-pen', action: () => openEditorPanel(node) },
                     { label: 'Rename', icon: 'fa-i-cursor', action: () => startInlineRename(node) },
                     { label: 'Zoom to', icon: 'fa-crosshairs', action: () => zoomToNode(node) }
-                ]);
+                ];
+                if (CLIP_TYPES.indexOf(t) >= 0) open.push({ label: 'Copy', icon: 'fa-clone', action: () => copyNodesToClipboard([node]) });
+                groups.push(open);
 
-                // 2 - analysis tools for this kind of item
-                const tools = [];
-                if (t === 'los') {
-                    tools.push({ label: 'Link profile', icon: 'fa-chart-area', action: () => openLOSProfile(node) });
+                // 2 - display and protection (shared with the map, the selection menu and the properties panel): one block, no inner divider
+                groups.push(flagMenuItems([node]).filter(it => !it.sep));
+
+                // 3 - folders only
+                if (isFolder) {
+                    const inside = [
+                        { label: 'New folder inside…', icon: 'fa-folder-plus', action: () => promptNewFolder(node) },
+                        { label: 'Import…', icon: 'fa-file-import', action: () => openImportScreen(node.id) }
+                    ];
+                    if (clipboard && clipboard.type === 'nodes') inside.push({ label: `Paste ${clipboardLabel()} inside`, icon: 'fa-paste', action: () => pasteClipboardInto(node) });
+                    groups.push(inside);
                 }
+
+                // 4 - organise, export, delete
+                const organise = [
+                    { label: 'Move to…', icon: 'fa-folder-tree', action: () => { const px = x, py = y; setTimeout(() => showMoveToMenu(node, px, py), 0); } },
+                    { label: 'Archive', icon: 'fa-box-archive', action: () => archiveNode(node) }
+                ];
+                if (['placemark', 'path', 'polygon', 'measure', 'measure-area', 'folder', 'kml', 'los'].includes(t)) ioExportMenuItems(node).forEach(it => organise.push(it));
+                groups.push(organise);
+                groups.push([{ label: 'Delete', icon: 'fa-trash', danger: true, action: async () => {
+                    if (!guardLocked(node, 'delete', true)) return;
+                    await busyIf([node], 'Deleting…', async () => {
+                        await deleteNodeWithChildren(node);
+                        renderTree();
+                        await persistTreeNow();
+                    });
+                    showToast('Deleted “' + node.name + '”', 'fa-trash', { action: { label: 'Undo', fn: () => undoTree() } });
+                }}]);
+
+                // 5 - analysis tools for this kind of item
+                const tools = [];
+                if (t === 'los') tools.push({ label: 'Link profile', icon: 'fa-chart-area', action: () => openLOSProfile(node) });
                 if (isShape && node.meta.points) {
                     if (node.meta.route) tools.push({ label: 'Recalculate route', icon: 'fa-rotate', action: () => { if (guardLocked(node, 'recalculate it')) routeRecalc(node, { force: true, delay: 0, toast: true }); } });
                     tools.push({ label: 'Path profile', icon: 'fa-chart-area', action: () => openProfilePanel(node) });
@@ -9243,58 +9591,6 @@ window.CAR_SPRITES = {
                     }});
                 }
                 groups.push(tools);
-
-                // 3 - organise
-                const organise = [];
-                organise.push({ label: 'Move to…', icon: 'fa-folder-tree', action: () => { const px = x, py = y; setTimeout(() => showMoveToMenu(node, px, py), 0); } });
-                organise.push({ label: 'Archive', icon: 'fa-box-archive', action: () => archiveNode(node) });
-                if (isFolder) {
-                    organise.push({ label: 'New folder inside…', icon: 'fa-folder-plus', action: () => promptNewFolder(node) });
-                    organise.push({ label: 'Import…', icon: 'fa-file-import', action: () => openImportScreen(node.id) });
-                    if (clipboard && clipboard.type === 'nodes') {
-                        organise.push({ label: `Paste ${clipboardLabel()} inside`, icon: 'fa-paste', action: () => pasteClipboardInto(node) });
-                    }
-                }
-                groups.push(organise);
-
-                // 4 - clipboard
-                const clip = [];
-                if (isPoint) clip.push({ label: 'Copy coordinates', icon: 'fa-location-dot', action: () => copyCoords(node.meta.lat, node.meta.lng) });
-                if (CLIP_TYPES.indexOf(t) >= 0) {
-                    clip.push({ label: t === 'placemark' ? 'Copy placemark' : 'Copy', icon: 'fa-clone', action: () => copyNodesToClipboard([node]) });
-                }
-                if (canGeoJSON) {
-                    clip.push({ label: 'Copy as GeoJSON', icon: 'fa-code', action: async () => {
-                        try {
-                            await writeClipboard(JSON.stringify(nodeToGeoJSON(node), null, 2));
-                            showToast('GeoJSON copied to clipboard', 'fa-code');
-                        } catch (err) {
-                            showToast('Copy failed', 'fa-times', { error: true, detail: err });
-                        }
-                    }});
-                }
-                groups.push(clip);
-
-                // 5 - export
-                const exp = [];
-                if (['placemark', 'path', 'polygon', 'measure', 'measure-area', 'folder', 'kml', 'los'].includes(t)) {
-                    ioExportMenuItems(node).forEach(it => exp.push(it));
-                }
-                if ((t === 'path' || t === 'measure') && node.meta && node.meta.points && node.meta.points.length >= 2) {
-                    exp.push({ label: 'Export as CSV', icon: 'fa-file-csv', action: () => exportPathCsv(node) });
-                }
-                groups.push(exp);
-
-                // 6 - destructive, always last
-                groups.push([{ label: 'Delete', icon: 'fa-trash', danger: true, action: async () => {
-                    if (!guardLocked(node, 'delete', true)) return;
-                    await busyIf([node], 'Deleting…', async () => {
-                        await deleteNodeWithChildren(node);
-                        renderTree();
-                        await persistTreeNow();
-                    });
-                    showToast('Deleted “' + node.name + '”', 'fa-trash', { action: { label: 'Undo', fn: () => undoTree() } });
-                }}]);
 
                 const items = [];
                 groups.forEach(g => {
@@ -10089,6 +10385,8 @@ window.CAR_SPRITES = {
                         { group: 'Draw', icon: 'fa-route', label: 'Add path', desc: 'Multi-point line', action: () => beginDraw('path') },
                         { group: 'Draw', icon: 'fa-draw-polygon', label: 'Add polygon', desc: 'Closed area', action: () => beginDraw('polygon') },
                         { group: 'Measure', icon: 'fa-ruler', label: 'Measure distance', desc: 'Multi-point measure', action: () => beginDraw('measure') },
+                        { group: 'Select', icon: 'fa-object-group', label: 'Select with lasso', desc: 'Drag a loop around items on the map', action: () => beginLasso() },
+                        { group: 'Select', icon: 'fa-object-group', label: 'Select all on map', desc: 'Everything that is shown on the map (Ctrl+A)', action: () => selectAllOnMap() },
                         { group: 'Measure', icon: 'fa-vector-square', label: 'Measure area', desc: 'Polygon area', action: () => beginDraw('measure-area') },
                         { group: 'Measure', icon: 'fa-car-side', label: 'Route', desc: 'Road route, distance and driving time', action: () => beginDraw('route') },
                         { group: 'Link', icon: 'fa-satellite-dish', label: 'Add link', desc: 'Line-of-sight analysis from a point', action: () => beginLOS() },
@@ -10519,6 +10817,20 @@ window.CAR_SPRITES = {
                 } else if (group === 'display') {
                     box.appendChild(settingsHeading('Zoom'));
                     box.appendChild(perfNumberRow('Maximum zoom level', 'How far you can zoom in, 10 to 25 (default 25). Imagery is stretched past its real detail (about level 19), so it gets softer; a lower limit keeps the map sharper.', 'mapMaxZoom', 10, 25, async () => applyMaxZoom()));
+                    if (window.AEWater) {                                         // the optional water-data/ plug-in is installed
+                        box.appendChild(settingsHeading('Water data'));
+                        const ws = window.AEWater.status(), when = ws.fetchedAt ? new Date(ws.fetchedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+                        const wtxt = ws.phase === 'ready' ? ws.stored + ' of ' + ws.total + ' tiles stored in this browser · ' + ws.polygons.toLocaleString() + ' water shapes · OpenFreeMap ' + (ws.version || '') + (when ? ' · fetched ' + when : '') + '. Dinosaurs use it to stay out of the water.'
+                            : ws.phase === 'fetching' ? 'Fetching the water tiles in the background… ' + ws.stored + ' of ' + ws.total
+                            : ws.phase === 'loading' ? 'Reading the stored water tiles…'
+                            : ws.phase === 'offline' || ws.phase === 'error' || ws.phase === 'partial' ? (ws.message || 'Only ' + ws.stored + ' of ' + ws.total + ' tiles are stored.') + ' It will try again next time the page loads.'
+                            : 'The water tiles are fetched once, shortly after the page loads.';
+                        box.appendChild(perfToggleRow('Show water data on the map', 'Draws the stored water in blue with a dashed border and the z/x/y label on each tile, so you can check it was sourced correctly. ' + wtxt, 'showWater', async (on) => { window.AEWater.show(on); if (on && !window.AEWater.ready()) showToast('The water data is still loading', 'fa-water'); }));
+                        { const r = document.createElement('div'); r.className = 'static-item'; r.style.cursor = 'default';
+                          r.innerHTML = '<div class="static-item-icon"><i class="fas fa-water"></i></div><div class="static-item-body"><div class="static-item-label">Fetch water data again</div><div class="static-item-desc">Clears the stored water tiles and downloads the 20 tiles again from OpenFreeMap (tiles.openfreemap.org).</div><div style="margin-top:6px"><button class="btn btn-secondary" type="button">Fetch again</button></div></div>';
+                          r.querySelector('button').addEventListener('click', async () => { showToast('Fetching the water data…', 'fa-water'); await window.AEWater.refetch(); const st = window.AEWater.status(); showToast(st.phase === 'ready' ? 'Water data stored (' + st.stored + ' tiles)' : 'Water data: ' + (st.message || st.phase), 'fa-water'); rerenderSettings(); });
+                          box.appendChild(r); }
+                    }
                     box.appendChild(settingsHeading('Minimap'));
                     box.appendChild(perfToggleRow('Show paths on the minimap', 'Draw paths, polygons and measurements as thin lines on the overview map. Off by default: the minimap shows markers only.', 'minimapPaths', async () => { updateMinimapDots(); }));
                     box.appendChild(settingsHeading('Placemarks and labels'));
@@ -10712,7 +11024,7 @@ window.CAR_SPRITES = {
                 'show paths on the minimap': 'overview map lines polygons measurements', 'only draw markers in view': 'cull performance placemarks speed',
                 'max labels shown': 'names text limit', 'declutter placemarks (google earth style)': 'overlap hide icons crowded', 'cluster placemarks': 'group numbered markers library',
                 'canvas rendering': 'svg speed reload draw paths', 'simplify paths when zoomed out': 'vertices tolerance speed fast', 'changelog': 'version history whats new release notes updates',
-                'clear view': 'hide all places heatmaps', 'clear map tile cache': 'memory tiles free', 'clear hgt data': 'terrain elevation delete tiles', 'clear places data': 'delete everything reset wipe erase'
+                'show water data on the map': 'water sea ocean lake river openfreemap tiles dinosaurs verify check', 'fetch water data again': 'water openfreemap tiles download refresh', 'clear view': 'hide all places heatmaps', 'clear map tile cache': 'memory tiles free', 'clear hgt data': 'terrain elevation delete tiles', 'clear places data': 'delete everything reset wipe erase'
             };
             // rows the real panels do not always draw: whole groups that are built from live data, and rows that only appear when another switch is on (found, never changed)
             const SS_STATIC = [
@@ -15624,6 +15936,8 @@ window.CAR_SPRITES = {
                 }
                 items.push({ sep: true });
                 items.push({ label: 'Add placemark here…', icon: 'fa-map-pin', action: () => addPlacemarkAt(latlng) });
+                items.push({ label: 'Select with lasso', icon: 'fa-object-group', action: () => beginLasso() });
+                items.push({ label: 'Select all on map', icon: 'fa-object-group', action: () => selectAllOnMap() });
                 buildContextMenu(x, y, lat.toFixed(5) + ', ' + lng.toFixed(5), items);
             }
             map.on('contextmenu', (e) => {
@@ -15838,6 +16152,7 @@ window.CAR_SPRITES = {
                 refreshSnapZoneMode();
             }
             function beginDraw(type) {
+                if (typeof cancelLasso === 'function') cancelLasso(true);
                 cancelActiveDraw();
                 if (typeof stopLOSTracking === 'function') stopLOSTracking();
                 drawState = { type, points: [], tempLayer: null, lastClickTime: 0 };
@@ -16062,6 +16377,160 @@ window.CAR_SPRITES = {
             document.getElementById('tool-polygon').addEventListener('click', () => beginDraw('polygon'));
             document.getElementById('tool-measure').addEventListener('click', () => beginDraw('measure'));
             document.getElementById('tool-measure-area').addEventListener('click', () => beginDraw('measure-area'));
+            // ==================== SELECT ON THE MAP (1.8.0): lasso and select all ====================
+            // The lasso drags a loop (screen pixels) around items; anything shown on the map that has a point inside the loop, or a line crossing it, is selected.
+            // Selecting uses the same selection as the Places panel (multiSelection), so the bulk menu, bulk editor, export, delete and undo all work on it.
+            /* LASSO-PURE:START */
+            function lassoPointIn(poly, x, y) {
+                let inside = false;
+                for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+                    const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+                    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+                }
+                return inside;
+            }
+            function lassoSegCross(a, b, c, d) {
+                const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+                const d1 = o(a, b, c), d2 = o(a, b, d), d3 = o(c, d, a), d4 = o(c, d, b);
+                return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+            }
+            // pts = [[x, y], ...] of a point, line or (closed) polygon outline; true if any point is inside the loop or any segment crosses its edge
+            function lassoShapeHits(poly, pts, closed) {
+                if (!poly || poly.length < 3 || !pts || !pts.length) return false;
+                let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+                for (const q of poly) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+                let any = false;
+                for (const p of pts) if (p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1) { any = true; if (lassoPointIn(poly, p[0], p[1])) return true; }
+                if (pts.length < 2) return false;
+                let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
+                for (const p of pts) { if (p[0] < sx0) sx0 = p[0]; if (p[0] > sx1) sx1 = p[0]; if (p[1] < sy0) sy0 = p[1]; if (p[1] > sy1) sy1 = p[1]; }
+                if (sx1 < x0 || sx0 > x1 || sy1 < y0 || sy0 > y1) return false;                       // bounding boxes apart: cannot touch
+                const n = pts.length, last = closed && n > 2 ? n : n - 1;
+                for (let i = 0; i < last; i++) {
+                    const a = pts[i], b = pts[(i + 1) % n];
+                    if (Math.max(a[0], b[0]) < x0 || Math.min(a[0], b[0]) > x1 || Math.max(a[1], b[1]) < y0 || Math.min(a[1], b[1]) > y1) continue;
+                    for (let k = 0; k < poly.length; k++) if (lassoSegCross(a, b, poly[k], poly[(k + 1) % poly.length])) return true;
+                }
+                return false;
+            }
+            /* LASSO-PURE:END */
+            const LASSO_TYPES = ['placemark', 'los', 'path', 'measure', 'polygon', 'measure-area'];
+            let lassoState = null;
+            const lassoLayer = L.layerGroup().addTo(map), selHalo = L.layerGroup().addTo(map);
+            const lassoBtn = () => document.getElementById('tool-lasso');
+            const llPair = (p) => p && p.lat !== undefined ? [p.lat, p.lng] : [p[0], p[1]];
+            // every item that is drawn on the map right now (hidden items and folders are skipped)
+            function mapSelectableLeaves() {
+                const out = [];
+                (function walk(list) {
+                    for (const n of list || []) {
+                        if (isFolderNode(n)) { walk(n.children); continue; }
+                        if (LASSO_TYPES.indexOf(n.type) < 0 || !n.layer || !drawnItems.hasLayer(n.layer)) continue;
+                        out.push(n);
+                    }
+                })(treeNodes);
+                return out;
+            }
+            function screenPts(n) {
+                const m = n.meta || {};
+                const raw = (n.type === 'placemark' || n.type === 'los') ? (m.lat != null ? [[m.lat, m.lng]] : []) : (m.points || []).map(llPair);
+                return raw.map(ll => { const c = map.latLngToContainerPoint(ll); return [c.x, c.y]; });
+            }
+            function applyMapSelection(ids, add, what) {
+                let set = new Set(ids);
+                if (add) {
+                    const base = multiSelection.size ? Array.from(multiSelection) : (selectedNodeId && findNode(selectedNodeId) ? [selectedNodeId] : []);
+                    set = new Set(base.concat(ids));
+                }
+                if (set.size === 0) { showToast('Nothing to select there', 'fa-object-group'); return 0; }
+                const arr = Array.from(set);
+                if (arr.length === 1) { multiSelection.clear(); selectedNodeId = arr[0]; }
+                else { multiSelection = set; selectedNodeId = arr[arr.length - 1]; }
+                lastSelectedId = arr[arr.length - 1];
+                renderTree();
+                showToast(arr.length + ' selected' + (what ? ' ' + what : ''), 'fa-object-group', arr.length > 1 ? { action: { label: 'Edit', fn: () => openBulkEditorForSelection() } } : undefined);
+                return arr.length;
+            }
+            function selectAllOnMap() { return applyMapSelection(mapSelectableLeaves().map(n => n.id), false, 'on the map'); }
+            // Select all in the Places panel = everything in the folder that is open
+            function selectAllInPlacesFolder() {
+                const folder = currentFolderId ? findNode(currentFolderId) : null;
+                const list = (folder ? (folder.children || []) : treeNodes).filter(n => n.name !== 'Terrain (HGT)');
+                return applyMapSelection(list.map(n => n.id), false, 'in this folder');
+            }
+            function beginLasso() {
+                if (lassoState) { cancelLasso(); return; }                                  // clicking the tool again turns it off
+                cancelActiveDraw(); if (typeof stopLOSTracking === 'function') stopLOSTracking();
+                lassoState = { pts: null, poly: null, add: false, id: null };
+                clearDrawModeUI(); const b = lassoBtn(); if (b) b.classList.add('active');
+                setMapToolCursor(true, 'draw');
+                showToast('Drag a loop around the items to select them', 'fa-object-group');
+                showDrawStatus('Select \u2014 drag a loop around the items (Shift adds to the selection, Esc cancels)', false);
+            }
+            function cancelLasso(silent) {
+                if (!lassoState) return;
+                const st = lassoState; lassoState = null;
+                lassoLayer.clearLayers(); map.dragging.enable();
+                try { if (st.id != null) map.getContainer().releasePointerCapture(st.id); } catch (e) {}
+                const b = lassoBtn(); if (b) b.classList.remove('active');
+                setMapToolCursor(false, 'draw'); hideDrawStatus();
+                if (!silent) showToast('Selection cancelled', 'fa-times');
+            }
+            function finishLasso(e) {
+                const st = lassoState; if (!st || !st.pts || e.pointerId !== st.id) return;
+                const poly = st.pts, add = st.add;
+                const xs = poly.map(q => q[0]), ys = poly.map(q => q[1]);
+                const tiny = poly.length < 3 || Math.max(...xs) - Math.min(...xs) < 12 || Math.max(...ys) - Math.min(...ys) < 12;
+                cancelLasso(true);
+                if (tiny) { showToast('Drag a loop around the items to select them', 'fa-object-group'); return; }
+                const ids = mapSelectableLeaves().filter(n => lassoShapeHits(poly, screenPts(n), n.type === 'polygon' || n.type === 'measure-area')).map(n => n.id);
+                applyMapSelection(ids, add, 'in the loop');
+            }
+            (function wireLasso() {
+                const el = map.getContainer(), rel = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+                el.addEventListener('pointerdown', (e) => {
+                    if (!lassoState || lassoState.pts || e.button !== 0) return;
+                    if (e.target.closest && e.target.closest('.leaflet-control, .map-zoom, .map-tools, .leaflet-popup, button')) return;
+                    e.preventDefault(); e.stopPropagation();
+                    lassoState.pts = [rel(e)]; lassoState.add = e.shiftKey; lassoState.id = e.pointerId;
+                    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+                    map.dragging.disable();
+                    lassoState.poly = L.polygon([], { color: '#65a30d', weight: 2, dashArray: '5,5', fillColor: '#65a30d', fillOpacity: 0.12, interactive: false }).addTo(lassoLayer);
+                }, true);
+                el.addEventListener('pointermove', (e) => {
+                    const st = lassoState; if (!st || !st.pts || e.pointerId !== st.id) return;
+                    const p = rel(e), last = st.pts[st.pts.length - 1];
+                    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 3) return;
+                    st.pts.push(p); st.poly.setLatLngs(st.pts.map(q => map.containerPointToLatLng(q)));
+                }, true);
+                el.addEventListener('pointerup', finishLasso, true);
+                el.addEventListener('pointercancel', () => cancelLasso(true), true);
+                window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && lassoState) { e.preventDefault(); e.stopPropagation(); cancelLasso(); } }, true);
+            })();
+            document.getElementById('tool-lasso').addEventListener('click', () => beginLasso());
+            // Ctrl+A: in the Places panel = everything in the open folder; anywhere else (the map) = everything shown on the map. Never while typing or in a dialog.
+            document.addEventListener('keydown', (e) => {
+                if (!((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'a' || e.key === 'A'))) return;
+                const t = e.target;
+                if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return;
+                if (document.querySelector('.modal-overlay.open') || drawState || lassoState || e.defaultPrevented) return;
+                e.preventDefault();
+                if (t && t.closest && subrailBody && subrailBody.contains(t)) selectAllInPlacesFolder(); else selectAllOnMap();
+            });
+            // A lime halo on the map around everything in a multi-selection, so you can see what the lasso caught.
+            function syncMapSelection() {
+                selHalo.clearLayers();
+                if (multiSelection.size < 2) return;
+                let n = 0;
+                multiSelection.forEach((id) => {
+                    const node = findNode(id); if (!node || !node.layer || !drawnItems.hasLayer(node.layer) || n++ > 2000) return;
+                    const m = node.meta || {}, o = { color: '#65a30d', interactive: false };
+                    if (node.type === 'placemark' || node.type === 'los') { if (m.lat != null) selHalo.addLayer(L.circleMarker([m.lat, m.lng], Object.assign({ radius: 20, weight: 3, fillColor: '#65a30d', fillOpacity: 0.18 }, o))); }
+                    else if ((node.type === 'polygon' || node.type === 'measure-area') && m.points) selHalo.addLayer(L.polygon(m.points.map(llPair), Object.assign({ weight: 6, opacity: 0.7, fill: false }, o)));
+                    else if (m.points) selHalo.addLayer(L.polyline(m.points.map(llPair), Object.assign({ weight: 10, opacity: 0.45 }, o)));
+                });
+            }
+
             document.getElementById('tool-route').addEventListener('click', () => beginDraw('route'));
             document.getElementById('tool-los').addEventListener('click', () => beginLOS());
 
@@ -16722,7 +17191,8 @@ window.CAR_SPRITES = {
                 // optional members for the car egg (EGG-HOOK route): other eggs ignore them
                 onRouteChange: (cb) => { if (typeof cb === 'function') eggRouteListeners.push(cb); },   // cb({ id, name, source: 'osrm'|'estimate', status, path:[[lat,lng]] }) on every route create / change
                 getRoute: eggRouteInfo,                                                                  // id -> { id, name, source, path, visible } or null (deleted)
-                lookupRoad: eggLookupRoad                                                                // ([lat,lng], [lat,lng]) -> Promise<[[lat,lng]] | null>, never saved
+                lookupRoad: eggLookupRoad,                                                               // ([lat,lng], [lat,lng]) -> Promise<[[lat,lng]] | null>, never saved
+                isWater: (lat, lng) => { try { return window.AEWater ? window.AEWater.isWater(lat, lng) : null; } catch (e) { return null; } }   // true water | false land | null unknown (no water-data/ plug-in, or no tile there)
             };
             (function loadDinoTracker() {
                 if (/[?&]egg=0\b/.test(location.search)) return;
@@ -16762,6 +17232,28 @@ window.CAR_SPRITES = {
                     if (missing && !window.CarEgg && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') { e.preventDefault(); showToast('Car files not found (car-egg/)', 'fa-car'); }
                 });
             })();
+            // Water data (./water-data/): not an egg but the same kind of optional plug-in. Fetches OpenFreeMap tiles once, in the background, and keeps them in IndexedDB.
+            function applyWaterFlag() { try { if (window.AEWater) window.AEWater.show(!!FLAGS.showWater); } catch (e) {} }
+            (function loadWater() {
+                if (/[?&]egg=0\b/.test(location.search)) return;
+                ['water-data.js'].forEach((f) => {
+                    const src = document.querySelector('script[data-embedded=\"' + f + '\"]'); if (!src) return;
+                    const s = document.createElement('script'); s.textContent = src.textContent;   // single-file build: run the embedded copy
+                    document.head.appendChild(s); applyWaterFlag();
+                });
+            })();
+            // Ctrl+Shift+S stops every running easter egg (dinosaurs, dogfight, cars). It only takes the key when at least one egg is installed.
+            function eggsInstalled() { return !!(window.DinoTracker || window.SkyDogfight || window.CarEgg); }
+            function eggStopAll() {
+                let n = 0;
+                try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) { DinoEgg.clear(); n++; } } catch (e) {}
+                try { if (window.SkyDogfight && window.SkyDogfight.isRunning()) { window.SkyDogfight.stop(); n++; } } catch (e) {}
+                try { if (window.CarEgg && window.CarEgg.stop && window.CarEgg.stop()) n++; } catch (e) {}
+                showToast(n ? 'Easter eggs stopped' : 'No easter egg is running', 'fa-hand');
+            }
+            document.addEventListener('keydown', (e) => {
+                if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyS' && eggsInstalled()) { e.preventDefault(); eggStopAll(); }
+            });
             // EGG-HOOK:END loader
 
             // ==================== INLINE RENAME ====================
@@ -17033,6 +17525,7 @@ window.CAR_SPRITES = {
                     ...(window.DinoTracker ? [{ title: 'Dino Tracker (easter egg, Alt+Shift+D)', icon: 'fa-dragon', run: () => window.DinoTracker.toggle() }] : []),   // EGG-HOOK palette
                     ...(window.SkyDogfight ? [{ title: 'Dogfight (easter egg, Alt+Shift+P)', icon: 'fa-plane', run: () => window.SkyDogfight.toggle() }] : []),
                     ...(window.CarEgg ? [{ title: 'Cars (easter egg, Alt+Shift+C)', icon: 'fa-car', run: () => window.CarEgg.toggle() }] : []),
+                    ...(eggsInstalled() ? [{ title: 'Stop all easter eggs (Ctrl+Shift+S)', icon: 'fa-hand', run: () => eggStopAll() }] : []),
                     { title: 'Import photos…', icon: 'fa-images', run: () => openPhotoImportDialog() },
                     { title: 'Show / hide minimap', icon: 'fa-map', run: () => setMinimap(!FLAGS.minimap) },
                     { title: 'Toggle snap to markers', icon: 'fa-magnet', run: () => { SETTINGS.snapToMarkers = !SETTINGS.snapToMarkers; saveSettings(); showToast('Snap to markers ' + (SETTINGS.snapToMarkers ? 'on' : 'off'), 'fa-magnet'); } },
@@ -17506,7 +17999,7 @@ window.CAR_SPRITES = {
             const phMeta = document.getElementById('photo-meta'), phTitle = document.getElementById('photo-title'), phSub = document.getElementById('photo-sub');
 
             let _mmT = null;
-            function renderTree() { navObserve(navHist, currentFolderId); renderTree0(); try { syncRaised(); } catch (e) {} try { syncRouteHandles(); } catch (e) {} try { syncRouteConnectors(); } catch (e) {} clearTimeout(_mmT); _mmT = setTimeout(updateMinimapDots, 150); }
+            function renderTree() { navObserve(navHist, currentFolderId); renderTree0(); try { syncRaised(); } catch (e) {} try { syncRouteHandles(); } catch (e) {} try { syncRouteConnectors(); } catch (e) {} try { syncMapSelection(); } catch (e) {} clearTimeout(_mmT); _mmT = setTimeout(updateMinimapDots, 150); }
             function rebuildLayers() { rebuildLayers0(); }
             async function _doPersistTree() { return _doPersistTree0(); }
 
@@ -17774,6 +18267,15 @@ window.CAR_SPRITES = {
                     { t: "changed", text: "Ctrl+K no longer opens the command palette over Settings" },
                     { t: "changed", text: "Escape in Settings clears the search first, then closes" },
                     { t: "added", text: "Cars easter egg: a car drives a route 30 seconds after you make or change it" },
+                    { t: "added", text: "Water data (OpenFreeMap) is fetched once and stored in this browser" },
+                    { t: "added", text: "Settings: show the water data on the map, to check it" },
+                    { t: "changed", text: "Dinosaurs no longer walk on water" },
+                    { t: "changed", text: "Path and route labels step aside from markers with a leader line" },
+                    { t: "added", text: "Select tool: drag a loop on the map to select items" },
+                    { t: "added", text: "Ctrl+A selects everything on the map (or in the open folder)" },
+                    { t: "added", text: "Ctrl+Shift+S stops every running easter egg" },
+                    { t: "changed", text: "Places right-click menu reordered; Copy coordinates and GeoJSON removed" },
+                    { t: "changed", text: "TAS LIST Orthophoto is now the default map" },
                     { t: "changed", text: "Properties: Display and protection now sits under Description" },
                     { t: "changed", text: "Planes fight until one side is wiped out, then survivors fly off" },
                     { t: "added", text: "The winner shows at the bottom of the page for 8 seconds" },
@@ -17981,7 +18483,7 @@ window.CAR_SPRITES = {
                     const local = loadProviderLocal();
                     if (local && PROVIDERS[local]) return local;
                     if (SETTINGS.provider && PROVIDERS[SETTINGS.provider]) return SETTINGS.provider;
-                    return 'satellite';
+                    return 'list-ortho';                                    // 1.8.0: TAS LIST Orthophoto is the default basemap
                 })();
 
                 if (currentLayer && map.hasLayer(currentLayer)) map.removeLayer(currentLayer);

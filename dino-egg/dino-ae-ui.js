@@ -13,6 +13,7 @@
      - follow camera, dinosaur list, settings (saved in localStorage under "ae.dino.*"), terrain check (no walking in water)
    WHAT IT NEEDS FROM index.html (window.AE_EGG_HOST, apiVersion 1):
      map, mapAreaEl, editorPanel, closeEditorPanel(), showToast(msg, icon), getElevation(lat,lng), syncDock(), overlayPanelIds[]
+     optional: isWater(lat,lng) -> true | false | null (the water-data/ plug-in; dinosaurs do not walk on water)
      plus the CSS classes/variables of Andrew's Earth (.editor-panel, .editor-tabs, .editor-tab, .toggle-row, --accent ...)
    If index.html changes one of those, update this file to match (or the AE_EGG_HOST object so it keeps its meaning).
    ===================================================================================================== */
@@ -161,7 +162,7 @@
             function closeEggPanel() { eggPanel.classList.remove('open'); if (eggFollow) eggSetFollow(false); }
             function toggleEggPanel() { eggPanelOpen() ? closeEggPanel() : openEggPanel(); }
             window.DinoTracker = { version: 1, toggle: toggleEggPanel, open: openEggPanel, close: closeEggPanel, isOpen: eggPanelOpen };
-            window.DinoTracker.debug = { rect: eggVisibleRect, proj: (ll) => map.latLngToContainerPoint(ll), zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }) };   // small debug/test hooks
+            window.DinoTracker.debug = { rect: eggVisibleRect, proj: (ll) => map.latLngToContainerPoint(ll), zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }), walkable: (lat, lng) => eggWalkable(lat, lng) };   // small debug/test hooks
             document.getElementById('egg-panel-close').addEventListener('click', closeEggPanel);
             new MutationObserver(() => { if (editorPanel.classList.contains('open') && eggPanelOpen()) closeEggPanel(); })
                 .observe(editorPanel, { attributes: true, attributeFilter: ['class'] });
@@ -291,8 +292,16 @@
                 const sc = +eggStore.get('scale', DinoEgg.displayScale), tm = +eggStore.get('time', DinoEgg.timeScale);
                 eggSc.value = sc; eggTm.value = tm; DinoEgg.set({ displayScale: sc, timeScale: tm });
                 document.getElementById('egg-scale-val').textContent = sc.toFixed(1) + '×'; document.getElementById('egg-time-val').textContent = tm + '×';
-                // keep dinosaurs out of water: terrain from loaded HGT tiles (no terrain loaded = no restriction)
-                DinoEgg.setWalkable((lat, lng) => { let e = null; try { e = getElevation(lat, lng); } catch (err) {} return e === null || e === undefined || isNaN(e) || e > 0.5; });
+                DinoEgg.setWalkable(eggWalkable);
+            }
+            // Keep dinosaurs out of water. Two independent sources, either can say no; "unknown" always means walkable:
+            //  1. the optional OpenFreeMap water data (water-data/, host.isWater: true = water, false = land, null = not loaded / outside the stored area)
+            //  2. terrain at or below sea level from loaded HGT tiles (host.getElevation)
+            function eggWalkable(lat, lng) {
+                let w = null; try { w = AEH.isWater ? AEH.isWater(lat, lng) : null; } catch (err) {}
+                if (w === true) return false;
+                let e = null; try { e = getElevation(lat, lng); } catch (err) {}
+                return e === null || e === undefined || isNaN(e) || e > 0.5;
             }
             setTimeout(startEgg, 1500);
 

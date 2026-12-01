@@ -286,8 +286,10 @@
         if (e.key === 'Escape' && isOpen()) { e.preventDefault(); e.stopPropagation(); close(); }          // Esc closes only this panel
     }, true);
 
+    // Stops a drive in progress and cancels every pending 30 s timer (the next route change arms it again). True if anything was stopped.
+    function stopAll() { const had = !!scene || timers.size > 0; timers.forEach((t, id) => clearTimer(id)); if (scene) stopScene(); status(); return had; }
     window.CarEgg = {
-        version: 1, toggle, open, close, isOpen,
+        version: 1, toggle, open, close, isOpen, stop: stopAll,
         debug: { prefs: P, zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }), scene: () => scene, setDelay(ms) { DELAY_MS = +ms; }, pending: () => timers.size, play: (id) => { const i = AEH.getRoute(id); return i ? play(i) : false; } }
     };
 })();

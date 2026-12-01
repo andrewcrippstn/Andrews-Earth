@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Builds andrews-earth-single.html: index.html with assets/ae-images.js and the three dino-egg/*.js files
-sky-egg/sky-egg.js and the two car-egg/*.js files embedded, so the whole app is ONE file (Leaflet / Font Awesome / Google Fonts still come from their CDNs).
+sky-egg/sky-egg.js the two car-egg/*.js files and water-data/water-data.js embedded, so the whole app is ONE file (Leaflet / Font Awesome / Google Fonts still come from their CDNs).
 Custom map services are added in the app (Layers panel) and saved in the browser, so nothing private is built in.
 Run from anywhere:  python3 tools/build-single.py"""
 import pathlib
@@ -49,9 +49,20 @@ new_loader=("['car-sprites.js', 'car-egg.js'].forEach((f) => {\n"
 "                });")
 html=html[:old_start]+new_loader+html[old_end:]
 
+# 2d. Water data loader -> the embedded copy, then apply the saved "show on map" setting
+w_start=html.index("['water-data.js'].forEach((f) => {")
+w_end=html.index("});",html.index("document.head.appendChild(s);",w_start))+3
+w_loader=("['water-data.js'].forEach((f) => {\n"
+"                    const src = document.querySelector('script[data-embedded=\\\"' + f + '\\\"]'); if (!src) return;\n"
+"                    const s = document.createElement('script'); s.textContent = src.textContent;   // single-file build: run the embedded copy\n"
+"                    document.head.appendChild(s); applyWaterFlag();\n"
+"                });")
+html=html[:w_start]+w_loader+html[w_end:]
+
 # 3. embedded egg sources (inert text/plain blocks) just before </body>
 blocks=''.join('<script type="text/plain" data-embedded="%s">\n%s\n</script>\n'%(f,safe(rd('dino-egg/'+f))) for f in ['dino-sprites.js','dino-egg.js','dino-ae-ui.js'])
 blocks+=''.join('<script type="text/plain" data-embedded="%s">\n%s\n</script>\n'%(f,safe(rd('car-egg/'+f))) for f in ['car-sprites.js','car-egg.js'])
+blocks+='<script type="text/plain" data-embedded="water-data.js">\n%s\n</script>\n'%safe(rd('water-data/water-data.js'))
 blocks+='<script type="text/plain" data-embedded="sky-egg.js">\n%s\n</script>\n'%safe(rd('sky-egg/sky-egg.js'))
 # they must exist before the main script runs the loader, so put them right after <body>
 i=html.index('<body>')+len('<body>')
