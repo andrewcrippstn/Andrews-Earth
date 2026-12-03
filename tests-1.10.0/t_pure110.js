@@ -1,0 +1,36 @@
+// Pure-function tests: the slices are cut out of index.html and run in Node.
+const fs = require('fs'); const s = fs.readFileSync('../index.html', 'utf8');
+const slice = (n) => { const a = s.indexOf('/* ' + n + ':START */'), b = s.indexOf('/* ' + n + ':END */'); if (a < 0 || b < 0) throw new Error('no slice ' + n); return s.slice(a, b); };
+let ok = true; const chk = (n, c, x = '') => { ok = ok && !!c; console.log((c ? 'PASS ' : 'FAIL ') + n, x); };
+const scale = new Function(slice('LABELSCALE-PURE') + '; return {SCALE_STOPS, scaleNiceValue, labelThresholdHides, labelThresholdClamp, LABEL_SCALE_NO_LIMIT}')();
+chk('nice value rounds like the minimap (9 km -> 10 km)', scale.scaleNiceValue(9000) === 10000);
+chk('nice value 11.9 km -> 10 km (1.2 tolerance)', scale.scaleNiceValue(11900) === 10000);
+chk('nice value 12.1 km -> 20 km', scale.scaleNiceValue(12100) === 20000);
+chk('beyond last stop stays as is', scale.scaleNiceValue(6.3e6) === 6.3e6);
+chk('hidden above threshold', scale.labelThresholdHides(4.6e6, 500000));
+chk('shown at the threshold', !scale.labelThresholdHides(500000, 500000));
+chk('shown when 590 km (snaps to 500 km)', !scale.labelThresholdHides(590000, 500000));
+chk('hidden when 610 km (snaps to 1000 km)', scale.labelThresholdHides(610000, 500000));
+chk('last stop = no limit even at 6.3 Mm', !scale.labelThresholdHides(6.3e6, 5000000));
+chk('clamp bad value -> 500 km', scale.labelThresholdClamp('x') === 500000 && scale.labelThresholdClamp(-4) === 500000);
+chk('clamp 480000 -> 500000', scale.labelThresholdClamp(480000) === 500000);
+chk('21 stops, default is one of them', scale.SCALE_STOPS.length === 21 && scale.SCALE_STOPS.includes(500000));
+const q = new Function(slice('EGGQUIP-PURE') + '; return {EGG_QUIPS, EGG_QUIP_NONE, eggQuipPick}')();
+chk('none line exact', q.EGG_QUIP_NONE === 'You cannot kill fun if no one is having any');
+chk('no line starts with "Easter eggs stopped"', q.EGG_QUIPS.every(x => !/^easter eggs stopped/i.test(x.t)));
+chk('user lines present', ['I never thought you were much fun.', 'Party pooper.', 'Somewhere, a tiny dinosaur is judging you.'].every(t => q.EGG_QUIPS.some(x => x.t === t)));
+chk('fascist-joke line 15 is NOT included', !q.EGG_QUIPS.some(x => /Never mind/.test(x.t)));
+const st = { seen: [], last: '' };
+const eligible = (stopped) => q.EGG_QUIPS.filter(x => !x.e || stopped.includes(x.e)).map(x => x.t);
+let n = eligible(['cars']).length, got = []; for (let i = 0; i < n; i++) got.push(q.eggQuipPick(['cars'], st));
+chk('shuffle shows every eligible line once before repeating', new Set(got).size === n, n);
+chk('cars only: no dino or dogfight lines', got.every(t => !q.EGG_QUIPS.find(x => x.t === t).e));
+let prevLast = got[got.length - 1], rep = false; for (let r = 0; r < 200; r++) { const t = q.eggQuipPick(['cars'], st); if (t === prevLast) rep = true; prevLast = t; }
+chk('never the same line twice in a row (200 picks across reshuffles)', !rep);
+const sd = { seen: [], last: '' }, dn = new Set(); for (let i = 0; i < 100; i++) dn.add(q.eggQuipPick(['dino'], sd));
+chk('dino stopped: dino lines appear, dogfight lines never', [...dn].some(t => /dinosaur/.test(t)) && ![...dn].some(t => /Spitfire|Luftwaffe|Europe/.test(t)));
+const sg = { seen: [], last: '' }, gn = new Set(); for (let i = 0; i < 100; i++) gn.add(q.eggQuipPick(['dogfight'], sg));
+chk('dogfight stopped: Europe lines appear, dino lines never', [...gn].some(t => /Europe|Spitfire|Luftwaffe/.test(t)) && ![...gn].some(t => /dinosaur/.test(t)));
+const sb = { seen: [], last: '' }, bn = new Set(); for (let i = 0; i < 200; i++) bn.add(q.eggQuipPick(['dino', 'dogfight', 'cars'], sb));
+chk('all stopped: every line reachable', bn.size === q.EGG_QUIPS.length, bn.size);
+console.log(ok ? 'ALL PASS' : 'SOME FAIL'); process.exit(ok ? 0 : 1);

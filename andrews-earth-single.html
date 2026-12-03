@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   ============================================================
-  BUILD: 2026-12-03 00:06:18 (local)
+  BUILD: 2026-12-03 05:24:44 (local)
   ------------------------------------------------------------
   MAINTENANCE RULE — READ BEFORE EDITING THIS FILE:
   Whenever the code in this file is modified in any way,
@@ -5615,7 +5615,7 @@ window.CAR_SPRITES = {
         <button class="sb-seg" id="sb-minimap" title="Show or hide the minimap"><i class="fas fa-map"></i> Minimap</button>
         <span class="sb-seg sb-progress" id="sb-progress" hidden><span id="sb-progress-label"></span><span class="sb-progress-track"><span class="sb-progress-fill" id="sb-progress-fill"></span></span></span>
         <div class="terrain-status" id="terrain-status"><i class="fas fa-circle" style="font-size: 0.5rem; color: var(--text-3);"></i> No terrain loaded</div>
-        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-12-03 00:06:18</span>
+        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-12-03 05:24:44</span>
     </div>
 
     <input type="file" id="file-input" accept=".hgt,.HGT" multiple style="display:none">
@@ -5742,7 +5742,7 @@ window.CAR_SPRITES = {
                 showAllHeatmaps: false,
                 showMapLabels: true,            // labels are always on; each item has its own Label switch
                 showWater: false,               // Settings > Map display: draw the stored OpenFreeMap water data on the map (to check it was sourced correctly)
-                eggStopKey: { code: 'KeyS', alt: true, shift: true, ctrl: false, meta: false },   // Settings > Map display > Easter eggs: hotkey that stops every running easter egg
+                eggStopKey: { code: 'KeyA', alt: true, shift: true, ctrl: false, meta: false },   // Settings > Map display > Easter eggs: hotkey that stops every running easter egg
                 mapLabelSize: 12,
                 mapLabelOffsetX: 10,
                 mapLabelOffsetY: 0,
@@ -5772,9 +5772,10 @@ window.CAR_SPRITES = {
                 mapLabelStyle: 'halo',      // halo | plain | shadow | pill | glass | dark | color
                 mapLabelTextColor: 'auto',  // auto | marker | black | white
                 mapLabelMax: 600,           // most labels drawn at once (nearest the centre win)
-                calloutColor: '#475569',    // label callout (leader) line: colour, thickness in px, type (solid | dashed | dotted | double)
-                calloutWidth: 1,
-                calloutType: 'solid'
+                calloutColor: '#ffffff',    // label callout (leader) line: colour, thickness in px, type (solid | dashed | dotted | double)
+                calloutWidth: 2,
+                calloutType: 'solid',
+                labelZoomThreshold: 500000   // Settings > Map display > Label zoom threshold: labels show once the scale (as the minimap shows it) is at or below this many metres; 5 000 000 = no limit
             };
             try {
                 const saved = localStorage.getItem('telco-flags');
@@ -5784,6 +5785,15 @@ window.CAR_SPRITES = {
             // After this it is just a normal setting: turn it off in Settings → Performance and it stays off.
             if (!FLAGS.defaultsV2) {
                 FLAGS.perfCanvas = true; FLAGS.perfSimplify = true; FLAGS.defaultsV2 = true;
+                try { localStorage.setItem('telco-flags', JSON.stringify(FLAGS)); } catch (e) {}
+            }
+            // One-time switch to the 1.10.0 defaults (stop hotkey Alt+Shift+A, white 2 px callout lines) for browsers that saved the old ones.
+            // Only a setting still on the old default is moved; anything the person chose themselves is left alone.
+            if (!FLAGS.defaultsV3) {
+                const _k = FLAGS.eggStopKey;
+                if (_k && _k.code === 'KeyS' && _k.alt && _k.shift && !_k.ctrl && !_k.meta) FLAGS.eggStopKey = { code: 'KeyA', alt: true, shift: true, ctrl: false, meta: false };
+                if (String(FLAGS.calloutColor).toLowerCase() === '#475569' && +FLAGS.calloutWidth === 1 && FLAGS.calloutType === 'solid') { FLAGS.calloutColor = '#ffffff'; FLAGS.calloutWidth = 2; }
+                FLAGS.defaultsV3 = true;
                 try { localStorage.setItem('telco-flags', JSON.stringify(FLAGS)); } catch (e) {}
             }
             function saveFlags() {
@@ -6508,12 +6518,31 @@ window.CAR_SPRITES = {
                 if (m < 1000000) return `${Math.round(m / 1000)} km`;
                 return `${Math.round(m / 1000000)} Mm`;
             }
+            /* LABELSCALE-PURE:START */
+            const SCALE_STOPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000];
+            const LABEL_SCALE_NO_LIMIT = 5000000;      // the last slider stop means "no limit": labels show at every zoom
+            // the minimap's own rounding: the nicest stop that is at least (width / 1.2); wider than the last stop stays as it is
+            function scaleNiceValue(meters) {
+                if (!(meters > 0)) return 0;
+                for (const c of SCALE_STOPS) if (meters <= c * 1.2) return c;
+                return meters;
+            }
             function formatScaleNice(meters) {
                 if (meters <= 0) return '—';
-                const candidates = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000];
-                for (const c of candidates) if (meters <= c * 1.2) return formatWholeDistance(c);
-                return formatWholeDistance(meters);
+                const v = scaleNiceValue(meters);
+                return formatWholeDistance(v);
             }
+            // are labels hidden by the zoom threshold? scaleMeters = the minimap-style figure for the current view
+            function labelThresholdHides(scaleMeters, threshold) {
+                const t = +threshold; if (!isFinite(t) || t >= LABEL_SCALE_NO_LIMIT) return false;
+                return scaleNiceValue(scaleMeters) > t;
+            }
+            function labelThresholdClamp(v) {          // the nearest slider stop; a bad value gives the default (500 km)
+                v = +v; if (!isFinite(v) || v <= 0) return 500000;
+                let best = SCALE_STOPS[0]; for (const c of SCALE_STOPS) if (Math.abs(c - v) < Math.abs(best - v)) best = c;
+                return best;
+            }
+            /* LABELSCALE-PURE:END */
 
             // ==================== MINIMAP ====================
             let minimap = null;
@@ -7454,6 +7483,7 @@ window.CAR_SPRITES = {
             let archivedNodes = [];
             let selectedNodeId = null;
             let multiSelection = new Set();
+            let selTabArmed = false;        // the Selection tab icon is only offered after several items were picked with the Select tool or Ctrl-click on the map
             let lastSelectedId = null;
             let currentFolderId = null;
             let placesSearchQuery = '';
@@ -7877,6 +7907,7 @@ window.CAR_SPRITES = {
                 requestAnimationFrame(() => scrollPlacesTo(node));
             }
 
+            let _layerClickEvt = null;       // the DOM click that a map item just handled, so the map's own click handler (click-away) can ignore it
             function bindLayerFocus(node, layer) {
                 if (!layer || !layer.on) return;
                 // Right-click on an item on the map: the same menu as the Places list (flags, front/back, copy, export...). Not while drawing.
@@ -7889,7 +7920,14 @@ window.CAR_SPRITES = {
                     if (multiSelection.size > 0 && multiSelection.has(node.id)) showBulkContextMenu(oe.clientX, oe.clientY);
                     else showContextMenu(oe.clientX, oe.clientY, node);
                 });
+                layer.on('mouseover', () => { _labelHoverId = node.id; labelAlwaysChanged(); });
+                layer.on('mouseout', () => { if (_labelHoverId === node.id) { _labelHoverId = null; labelAlwaysChanged(); } });
                 layer.on('click', (e) => {
+                    // Ctrl-click (Cmd-click on a Mac) adds this item to the selection or takes it out again; not while drawing, placing or using the Select tool.
+                    const _oe = e && e.originalEvent; _layerClickEvt = _oe || null;
+                    if (_oe && (_oe.ctrlKey || _oe.metaKey) && !_oe.shiftKey && !drawState && !lassoState && !document.getElementById('tool-los').classList.contains('active') && !(e && e._synthetic)) {
+                        L.DomEvent.stop(_oe); toggleMapSelection(node); return;
+                    }
                     // Placing a new marker ON this marker: markers do not pass clicks on to the map, so forward one at this marker's
                     // exact position (the new marker lands here) and do not select this marker.
                     if (drawState && drawState.type === 'placemark' && layer.getLatLng && !(e && e._synthetic)) {
@@ -8103,6 +8141,29 @@ window.CAR_SPRITES = {
                 const light = (mode === 'white');
                 return `<div data-ae-lab="1"${centered ? ' data-ae-centered="1"' : ''} style="position:absolute;left:${centered ? 0 : cfg.offX}px;top:${centered ? 0 : cfg.offY}px;transform:${centered ? 'translate(-50%,-50%);text-align:center' : 'translateY(-50%)'};font-family:'${cfg.font}',sans-serif;font-size:${cfg.size}px;font-weight:500;color:${textColor};${st.css(color, light)}white-space:nowrap;pointer-events:none;line-height:1.3;"><span style="font-weight:600;">${escapeHtml(name)}</span>${showDesc && desc ? `<br><span style="font-size:${Math.max(8, cfg.size - 3)}px;font-weight:400;opacity:0.8;">${escapeHtml(desc)}</span>` : ''}</div>`;
             }
+            // Label zoom threshold: the scale figure is worked out like the one above the minimap (the minimap is main zoom - 4, at least 2, 160 px wide),
+            // from the main map, so it still works with the minimap switched off. Hovered and selected items always keep their labels.
+            let _labelHoverId = null;
+            function currentLabelScale() {
+                const zm = Math.max(2, map.getZoom() - 4), el = document.getElementById('minimap');
+                const w = (el && el.clientWidth) || 160, h = (el && el.clientHeight) || 160;
+                const c = map.project(map.getCenter(), zm);
+                return haversine(map.unproject(c.subtract([w / 2, h / 2]), zm), map.unproject(c.add([w / 2, -h / 2]), zm));
+            }
+            function labelThresholdActive() { return !!FLAGS.showMapLabels && +FLAGS.labelZoomThreshold < LABEL_SCALE_NO_LIMIT; }
+            function labelAlwaysChanged() { if (labelThresholdActive()) updateMapLabels(); }
+            function labelAlwaysIds() { const set = new Set(selectionIds()); if (_labelHoverId) set.add(_labelHoverId); return set; }
+            function buildLabelThresholdSlider(onChange) {       // shared by Settings and Label settings: a slider over the minimap's own scale values
+                const wrap = document.createElement('div'); wrap.style.cssText = 'display:flex;align-items:center;gap:10px;margin-top:8px;';
+                const idx = Math.max(0, SCALE_STOPS.indexOf(labelThresholdClamp(FLAGS.labelZoomThreshold)));
+                wrap.innerHTML = '<input type="range" min="0" max="' + (SCALE_STOPS.length - 1) + '" step="1" value="' + idx + '" aria-label="Label zoom threshold" style="flex:1;min-width:0;accent-color:var(--accent);"><strong data-r="val" style="min-width:56px;text-align:right;font-family:\'IBM Plex Mono\',monospace;font-size:0.85rem;"></strong>';
+                const inp = wrap.querySelector('input'), val = wrap.querySelector('[data-r="val"]');
+                const show = () => { val.textContent = formatWholeDistance(SCALE_STOPS[+inp.value]); inp.setAttribute('aria-valuetext', val.textContent); };
+                inp.addEventListener('input', () => { show(); if (onChange) onChange(SCALE_STOPS[+inp.value]); });
+                show();
+                wrap._value = () => SCALE_STOPS[+inp.value];
+                return wrap;
+            }
             let mapLabelGroup = null;
             const labelCache = new Map();      // node id -> { marker, sig, lat, lng }
             let _labelRaf = 0, _labelCapNoted = false;
@@ -8118,6 +8179,9 @@ window.CAR_SPRITES = {
                 if (!FLAGS.showMapLabels) { if (mapLabelGroup) clearMapLabels(); return; }
                 const _lz = map.getZoom();
                 if (_lz < (FLAGS.mapLabelMinZoom || 0) || _lz > (FLAGS.mapLabelMaxZoom || 25)) { clearMapLabels(); return; }   // outside the chosen zoom range
+                const _hideFar = labelThresholdHides(currentLabelScale(), FLAGS.labelZoomThreshold);                          // zoomed out past the threshold
+                const _always = _hideFar ? labelAlwaysIds() : null;
+                if (_hideFar && !_always.size) { clearMapLabels(); return; }
                 if (!mapLabelGroup) mapLabelGroup = L.featureGroup().addTo(map);
                 const cfg = mapLabelCfg();
                 ensureLabelFont(cfg.font);
@@ -8133,7 +8197,7 @@ window.CAR_SPRITES = {
                         } else if ((n.type === 'path' || n.type === 'measure' || n.type === 'polygon' || n.type === 'measure-area') && n.meta.points && n.meta.points.length > 0 && n.labelVisible !== false) {
                             ll = pathMidpoint(n.meta.points, n.type === 'polygon' || n.type === 'measure-area');   // the middle of the path's length
                         }
-                        if (ll && bounds.contains(ll)) cand.push({ id: n.id, lat: ll[0], lng: ll[1], name: labelTextFor(n), desc: n.meta.desc, color: n.meta.color || '#4d7c0f', kind: n.type === 'placemark' ? 'placemark' : 'path', showDesc: n.labelDesc === true });
+                        if (ll && bounds.contains(ll) && (!_hideFar || _always.has(n.id))) cand.push({ id: n.id, lat: ll[0], lng: ll[1], name: labelTextFor(n), desc: n.meta.desc, color: n.meta.color || '#4d7c0f', kind: n.type === 'placemark' ? 'placemark' : 'path', showDesc: n.labelDesc === true });
                         if (n.children) walk(n.children);
                     }
                 })(treeNodes);
@@ -8222,16 +8286,16 @@ window.CAR_SPRITES = {
                 }
                 return { skipped: false, out };
             }
-            // The look of the leader line that joins a moved label to its marker. Any bad or missing value falls back to the old default (thin slate solid line).
+            // The look of the leader line that joins a moved label to its marker. Any bad or missing value falls back to the default (white, 2 px, solid).
             const CALLOUT_TYPES = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted', double: 'Double' };
             function calloutLineSpec(f) {
                 f = f || {};
-                const color = /^#[0-9a-f]{6}$/i.test(f.calloutColor || '') ? f.calloutColor.toLowerCase() : '#475569';
-                let width = Math.round(+f.calloutWidth); if (!isFinite(width) || width < 1) width = 1; if (width > 8) width = 8;
+                const color = /^#[0-9a-f]{6}$/i.test(f.calloutColor || '') ? f.calloutColor.toLowerCase() : '#ffffff';
+                let width = Math.round(+f.calloutWidth); if (!isFinite(width)) width = 2; if (width < 1) width = 1; if (width > 8) width = 8;
                 const type = Object.prototype.hasOwnProperty.call(CALLOUT_TYPES, f.calloutType) ? f.calloutType : 'solid';
                 const drawn = type === 'double' ? Math.max(3, width) : width;            // a double line needs at least 3 px to show two lines
                 const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
-                return { color, width, type, drawn, css: 'border-top:' + drawn + 'px ' + type + ' rgba(' + rgb.join(',') + ',0.85);margin-top:' + (-drawn / 2) + 'px' };
+                return { color, width, type, drawn, css: 'border-top:' + drawn + 'px ' + type + ' rgba(' + rgb.join(',') + ',1);margin-top:' + (-drawn / 2) + 'px' };
             }
             /* CALLOUT-PURE:END */
             let _calloutTimer = 0;
@@ -8366,9 +8430,10 @@ window.CAR_SPRITES = {
                 }
 
                 const hdrSelBtn = document.getElementById('hdr-selection');
-                if (hdrSelBtn) {                                                          // hidden until something is selected (like Archive, it has its own view and a way back)
+                if (hdrSelBtn) {                                                          // hidden until several items were picked on the map (like Archive, it has its own view and a way back)
                     const nSel = selectionIds().length, inSel = (activeSection === 'places' && placesTab === 'selection');
-                    hdrSelBtn.style.display = (activeSection === 'places' && nSel > 0) ? '' : 'none';
+                    if (nSel < 2 && !inSel) selTabArmed = false;
+                    hdrSelBtn.style.display = (activeSection === 'places' && ((inSel && nSel > 0) || (selTabArmed && nSel >= 2))) ? '' : 'none';
                     hdrSelBtn.classList.toggle('active', inSel);
                     hdrSelBtn.setAttribute('aria-pressed', inSel ? 'true' : 'false');
                     const st = inSel ? 'Back to places' : 'View selection (' + nSel + ')';
@@ -8601,6 +8666,11 @@ window.CAR_SPRITES = {
                         <button class="btn btn-secondary" id="ml-use-min" style="padding:4px 9px;font-size:0.72rem;">Use as minimum</button>
                         <button class="btn btn-secondary" id="ml-use-max" style="padding:4px 9px;font-size:0.72rem;">Use as maximum</button>
                     </div>
+                    <div style="margin-bottom:14px;">
+                        <label>Label zoom threshold</label>
+                        <div id="ml-lzt-host"></div>
+                        <div style="font-size:0.72rem;color:var(--text-2);margin-top:4px;">Labels appear once you zoom in past this level, so they stay hidden when zoomed out. </div>
+                    </div>
                     <div style="font-size:0.72rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-2);margin:4px 0 8px;">Callout lines</div>
                     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:8px;">
                         <div>
@@ -8651,7 +8721,9 @@ window.CAR_SPRITES = {
                 ['ml-co-color', 'ml-co-width', 'ml-co-type'].forEach(id => { const el = document.getElementById(id); el.addEventListener('input', _updateCoPreview); el.addEventListener('change', _updateCoPreview); });
                 _updateCoPreview();
                 _updatePreview();
+                const _lztSlider = buildLabelThresholdSlider(null); document.getElementById('ml-lzt-host').appendChild(_lztSlider);
                 const finish = () => {
+                    FLAGS.labelZoomThreshold = _lztSlider._value();
                     { const co = calloutLineSpec(_coFlags()); FLAGS.calloutColor = co.color; FLAGS.calloutWidth = co.width; FLAGS.calloutType = co.type; }
                     FLAGS.mapLabelStyle = document.getElementById('ml-style').value;
                     FLAGS.mapLabelTextColor = document.getElementById('ml-textcolor').value;
@@ -9314,6 +9386,7 @@ window.CAR_SPRITES = {
                 }
                 lastSelectedId = node.id;
                 renderTree();
+                try { refreshEditorForSelection(); } catch (e) {}      // an open bulk editor follows the new selection
             }
 
             function selectRange(node, parents) {
@@ -9332,9 +9405,10 @@ window.CAR_SPRITES = {
 
             let _hoverPreviewLayer = null;
             function hoverPreviewEnter(node) {
+                if (node && node.type !== 'folder' && node.type !== 'kml') { _labelHoverId = node.id; labelAlwaysChanged(); }   // a hovered item keeps its label
                 if (!FLAGS.hoverPreview) return;
                 if (node.type === 'folder' || node.type === 'kml') return;
-                hoverPreviewLeave();
+                hoverPreviewLeave(true);
                 if (node.type === 'placemark' && node.meta.lat != null) {
                     _hoverPreviewLayer = L.circleMarker([node.meta.lat, node.meta.lng], { radius: 16, color: '#65a30d', weight: 3, fillColor: '#65a30d', fillOpacity: 0.2, interactive: false }).addTo(map);
                 } else if ((node.type === 'path' || node.type === 'measure') && node.meta.points) {
@@ -9345,8 +9419,9 @@ window.CAR_SPRITES = {
                     _hoverPreviewLayer = L.circleMarker([node.meta.lat, node.meta.lng], { radius: 16, color: '#ea580c', weight: 3, fillColor: '#ea580c', fillOpacity: 0.2, interactive: false }).addTo(map);
                 }
             }
-            function hoverPreviewLeave() {
+            function hoverPreviewLeave(keepLabel) {
                 if (_hoverPreviewLayer) { map.removeLayer(_hoverPreviewLayer); _hoverPreviewLayer = null; }
+                if (keepLabel !== true && _labelHoverId) { _labelHoverId = null; labelAlwaysChanged(); }
             }
 
             // ==================== DRAG HELPERS ====================
@@ -11036,6 +11111,11 @@ window.CAR_SPRITES = {
                 } else if (group === 'display') {
                     box.appendChild(settingsHeading('Zoom'));
                     box.appendChild(perfNumberRow('Maximum zoom level', 'How far you can zoom in, 10 to 25 (default 25). Imagery is stretched past its real detail (about level 19), so it gets softer; a lower limit keeps the map sharper.', 'mapMaxZoom', 10, 25, async () => applyMaxZoom()));
+                    box.appendChild(settingsHeading('Map labels'));
+                    { const r = document.createElement('div'); r.className = 'static-item'; r.style.cursor = 'default';
+                      r.innerHTML = '<div class="static-item-icon"><i class="fas fa-tag"></i></div><div class="static-item-body"><div class="static-item-label">Label zoom threshold</div><div class="static-item-desc">Labels appear once you zoom in past this level, so they stay hidden when zoomed out. </div></div>';
+                      r.querySelector('.static-item-body').appendChild(buildLabelThresholdSlider((v) => { FLAGS.labelZoomThreshold = v; saveFlags(); updateMapLabels(); }));
+                      box.appendChild(r); }
                     if (window.AEWater) {                                         // the optional water-data/ plug-in is installed
                         box.appendChild(settingsHeading('Water data'));
                         const ws = window.AEWater.status(), when = ws.fetchedAt ? new Date(ws.fetchedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
@@ -11264,7 +11344,7 @@ window.CAR_SPRITES = {
             const SS_KEYWORDS = {
                 'theme': 'dark light night mode colour color appearance system', 'snap to markers': 'magnet snapping attach draw edit', 'snap radius (px)': 'snapping distance pixels magnet',
                 'look up road routes online': 'route osrm directions driving internet offline network privacy', 'saved route data': 'route cache clear delete osrm',
-                'vertex handles: only those in view': 'vertices nodes points edit path performance cull', 'maximum zoom level': 'zoom in max closer imagery detail sharp',
+                'vertex handles: only those in view': 'vertices nodes points edit path performance cull', 'maximum zoom level': 'zoom in max closer imagery detail sharp', 'label zoom threshold': 'labels names text hide zoomed out scale minimap distance km slider appear show',
                 'show paths on the minimap': 'overview map lines polygons measurements', 'only draw markers in view': 'cull performance placemarks speed',
                 'max labels shown': 'names text limit', 'declutter placemarks (google earth style)': 'overlap hide icons crowded', 'cluster placemarks': 'group numbered markers library',
                 'canvas rendering': 'svg speed reload draw paths', 'simplify paths when zoomed out': 'vertices tolerance speed fast', 'changelog': 'version history whats new release notes updates',
@@ -16676,6 +16756,7 @@ window.CAR_SPRITES = {
             /* LASSO-PURE:END */
             const LASSO_TYPES = ['placemark', 'los', 'path', 'measure', 'polygon', 'measure-area'];
             let lassoState = null;
+            let _lassoEndAt = 0;             // when the Select tool last finished: the click that follows the drag must not count as a click on empty map
             const lassoLayer = L.layerGroup().addTo(map), selHalo = L.layerGroup().addTo(map);
             const lassoBtn = () => document.getElementById('tool-lasso');
             const llPair = (p) => p && p.lat !== undefined ? [p.lat, p.lng] : [p[0], p[1]];
@@ -16707,6 +16788,7 @@ window.CAR_SPRITES = {
                 if (arr.length === 1) { multiSelection.clear(); selectedNodeId = arr[0]; }
                 else { multiSelection = set; selectedNodeId = arr[arr.length - 1]; }
                 lastSelectedId = arr[arr.length - 1];
+                if (arr.length >= 2) selTabArmed = true;
                 if (placesTab === 'archive') placesTab = 'places';
                 renderTree();
                 // Properties open exactly as they do for a click (one item) or a multi-selection (bulk editor) in the Places panel; the map is not moved
@@ -16717,6 +16799,35 @@ window.CAR_SPRITES = {
                 showToast(arr.length + ' selected' + (what ? ' ' + what : ''), 'fa-object-group');
                 return arr.length;
             }
+            // Ctrl-click on a map item: add it to the selection or take it out again. One item left = its Properties, several = the bulk editor, none = closed.
+            function toggleMapSelection(node) {
+                if (!node || isFolderNode(node)) return;
+                let ids = selectionIds();
+                ids = ids.includes(node.id) ? ids.filter(x => x !== node.id) : ids.concat(node.id);
+                setSelectionIds(ids);
+                if (ids.length >= 2) selTabArmed = true;
+                if (placesTab === 'archive') placesTab = 'places';
+                try { map.closePopup(); } catch (e) {}
+                renderTree();
+                try {
+                    if (ids.length >= 2) openBulkEditorForSelection();
+                    else if (ids.length === 1) { const n = findNode(ids[0]); if (n) openEditorPanel(n, editorState && editorState.node ? editorState.activeTab : undefined, { noZoom: true }); }
+                    else closeEditorPanel();
+                } catch (err) { console.warn('Could not update Properties for the selection', err); }
+            }
+            // Clicking empty map clears a multi-selection and closes the bulk editor. Not for drags, drawing, the Select tool, or a click that holds Ctrl, Cmd or Shift.
+            map.on('click', (e) => {
+                const oe = e && e.originalEvent;
+                if (!oe || oe === _layerClickEvt || e._synthetic) return;
+                if (oe.ctrlKey || oe.metaKey || oe.shiftKey) return;
+                if (drawState || lassoState || losTrackingNode || document.getElementById('tool-los').classList.contains('active')) return;
+                if (Date.now() - _lassoEndAt < 600) return;                // the click that ends a lasso drag
+                if (selectionIds().length < 2) return;
+                const bulkOpen = !!(editorState && editorState.isBulkSelection && !editorState.folderNode);
+                setSelectionIds([]);
+                renderTree();
+                if (bulkOpen) closeEditorPanel();
+            });
             function selectAllOnMap() { return applyMapSelection(mapSelectableLeaves().map(n => n.id), false, 'on the map'); }
             // Select all in the Places panel = everything in the folder that is open
             function selectAllInPlacesFolder() {
@@ -16735,7 +16846,7 @@ window.CAR_SPRITES = {
             }
             function cancelLasso(silent) {
                 if (!lassoState) return;
-                const st = lassoState; lassoState = null;
+                const st = lassoState; lassoState = null; _lassoEndAt = Date.now();
                 lassoLayer.clearLayers(); map.dragging.enable();
                 try { if (st.id != null) map.getContainer().releasePointerCapture(st.id); } catch (e) {}
                 const b = lassoBtn(); if (b) b.classList.remove('active');
@@ -16786,6 +16897,7 @@ window.CAR_SPRITES = {
             // A lime halo on the map around everything in a multi-selection, so you can see what the lasso caught.
             function syncMapSelection() {
                 selHalo.clearLayers();
+                labelAlwaysChanged();                                    // selected items keep their labels when the zoom threshold hides the rest
                 if (multiSelection.size < 2) return;
                 let n = 0;
                 multiSelection.forEach((id) => {
@@ -17536,17 +17648,43 @@ window.CAR_SPRITES = {
                 });
             })();
             // Stop every running easter egg (dinosaurs, dogfight, cars). Each one plays its death animation first (carcasses, planes going down, a crash) and then disappears;
-            // one with no death animation just disappears. The hotkey is settable in Settings > Map display > Easter eggs (default Alt+Shift+S) and there is a button next to it.
+            // one with no death animation just disappears. The hotkey is settable in Settings > Map display > Easter eggs (default Alt+Shift+A) and there is a button next to it.
             function eggsInstalled() { return !!(window.DinoTracker || window.SkyDogfight || window.CarEgg); }
+            /* EGGQUIP-PURE:START */
+            // The remark shown when the eggs are stopped. Each line may name an egg ('dino', 'dogfight', 'cars'); it is only used when that egg was stopped.
+            // A shuffle without repeats: every eligible line is shown once before any comes round again, and never the same line twice in a row.
+            const EGG_QUIPS = [
+                { t: 'I never thought you were much fun.' }, { t: 'Party pooper.' }, { t: 'Fun has left the building.' },
+                { t: 'Fine. Go back to your spreadsheet of boring things.' }, { t: 'Your reputation as a fun person went with the eggs.' },
+                { t: 'Stopping the fun? Bold move for someone with this many placemarks.' }, { t: "Congratulations, you've ended the fun. It was a short one." },
+                { t: "Fun police, you're free to go. Nothing to see here." },
+                { t: 'Somewhere, a tiny dinosaur is judging you.', e: 'dino' }, { t: "Even the dinosaurs thought you'd be more fun than this.", e: 'dino' },
+                { t: 'Somewhere, a Spitfire pilot just lost the will to live.', e: 'dogfight' }, { t: 'You grounded the Spitfires. Europe will have to liberate itself.', e: 'dogfight' },
+                { t: "Stopped the dogfight, did you? Europe's fate is on your conscience.", e: 'dogfight' }, { t: 'The Luftwaffe thanks you for your cooperation.', e: 'dogfight' }
+            ];
+            const EGG_QUIP_NONE = 'You cannot kill fun if no one is having any';
+            function eggQuipPick(stopped, state, rnd, lines) {
+                lines = lines || EGG_QUIPS; stopped = stopped || []; rnd = rnd || Math.random;
+                const ok = lines.filter(q => !q.e || stopped.indexOf(q.e) >= 0).map(q => q.t);
+                if (!ok.length) return '';
+                state.seen = (state.seen || []).filter(t => ok.indexOf(t) >= 0);
+                let pool = ok.filter(t => state.seen.indexOf(t) < 0);
+                if (!pool.length) { state.seen = []; pool = ok.length > 1 ? ok.filter(t => t !== state.last) : ok.slice(); }
+                const pick = pool[Math.min(pool.length - 1, Math.floor(rnd() * pool.length))];
+                state.seen.push(pick); state.last = pick;
+                return pick;
+            }
+            /* EGGQUIP-PURE:END */
+            const _eggQuipState = { seen: [], last: '' };
             function eggStopAll() {
-                let n = 0;
-                try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) { if (!(typeof DinoEgg.dieAll === 'function' && DinoEgg.dieAll())) DinoEgg.clear(); n++; } } catch (e) {}
-                try { if (window.SkyDogfight && window.SkyDogfight.isRunning()) { if (typeof window.SkyDogfight.die === 'function') window.SkyDogfight.die(); else window.SkyDogfight.stop(); n++; } } catch (e) {}
-                try { if (window.CarEgg) { const f = window.CarEgg.die || window.CarEgg.stop; if (f && f()) n++; } } catch (e) {}
-                showToast(n ? 'Easter eggs stopped' : 'No easter egg is running', 'fa-hand');
+                const stopped = [];
+                try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) { if (!(typeof DinoEgg.dieAll === 'function' && DinoEgg.dieAll())) DinoEgg.clear(); stopped.push('dino'); } } catch (e) {}
+                try { if (window.SkyDogfight && window.SkyDogfight.isRunning()) { if (typeof window.SkyDogfight.die === 'function') window.SkyDogfight.die(); else window.SkyDogfight.stop(); stopped.push('dogfight'); } } catch (e) {}
+                try { if (window.CarEgg) { const f = window.CarEgg.die || window.CarEgg.stop; if (f && f()) stopped.push('cars'); } } catch (e) {}
+                showToast(stopped.length ? eggQuipPick(stopped, _eggQuipState) : EGG_QUIP_NONE, 'fa-hand');
             }
             // --- the hotkey (pure helpers; matched on the physical key, so it works on any keyboard layout) ---
-            const EGG_KEY_DEFAULT = { code: 'KeyS', alt: true, shift: true, ctrl: false, meta: false };
+            const EGG_KEY_DEFAULT = { code: 'KeyA', alt: true, shift: true, ctrl: false, meta: false };
             function eggKeyNormal(k) {
                 if (!k || typeof k.code !== 'string' || !/^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-2])|Numpad[0-9]|Backquote|Minus|Equal|Bracket(Left|Right)|Semicolon|Quote|Comma|Period|Slash|Backslash|Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown|Insert|Delete)$/.test(k.code)) return null;
                 const o = { code: k.code, alt: !!k.alt, shift: !!k.shift, ctrl: !!k.ctrl, meta: !!k.meta };
@@ -17857,7 +17995,7 @@ window.CAR_SPRITES = {
                     { title: 'Theme: dark', icon: 'fa-moon', run: () => setThemePref('dark') },
                     { title: 'Theme: follow system', icon: 'fa-circle-half-stroke', run: () => setThemePref('system') },
                     { title: 'Show places panel', icon: 'fa-map-location-dot', run: goSection('places') },
-                    ...(selectionIds().length ? [{ title: 'Show selection list', icon: 'fa-list-check', run: () => { goSection('places')(); placesTab = 'selection'; renderTree(); } }] : []),
+                    ...((selTabArmed && selectionIds().length > 1) ? [{ title: 'Show selection list', icon: 'fa-list-check', run: () => { goSection('places')(); placesTab = 'selection'; renderTree(); } }] : []),
                     { title: 'Show archive', icon: 'fa-box-archive', run: () => { goSection('places')(); placesTab = 'archive'; renderTree(); } },
                     { title: 'Show links panel', icon: 'fa-link', run: goSection('links') },
                     { title: 'Show terrain panel', icon: 'fa-mountain', run: goSection('terrain') },
@@ -18582,8 +18720,18 @@ window.CAR_SPRITES = {
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-            const APP_VERSION = "1.9.0";
+            const APP_VERSION = "1.10.0";
             const CHANGELOG = [
+                { v: "1.10.0", date: "2026-12-03", changes: [
+                    { t: "changed", text: "The stop hotkey is now Alt+Shift+A" },
+                    { t: "changed", text: "Stopping easter eggs now gets you a random, teasing remark" },
+                    { t: "added", text: "Ctrl-click (Cmd-click on Mac) adds items to the map selection" },
+                    { t: "added", text: "Clicking empty map clears a multi-selection and closes the bulk editor" },
+                    { t: "changed", text: "Selection tab icon shows only after picking several items on the map" },
+                    { t: "added", text: "Label zoom threshold slider hides labels when zoomed far out", why: "Hovered and selected items keep their labels; default 500 km" },
+                    { t: "changed", text: "Callout lines are now white, 2 px and solid by default" },
+                    { t: "fixed", text: "Ctrl-click in the Places list now refreshes an open bulk editor", cause: "The selection toggle never told the open editor the selection had changed" }
+                ]},
                 { v: "1.9.0", date: "2026-12-03", changes: [
                     { t: "changed", text: "Stopping easter eggs plays their death animation first, then they disappear" },
                     { t: "changed", text: "The stop hotkey is now Alt+Shift+S, because Ctrl+Shift+S is taken on many computers" },
