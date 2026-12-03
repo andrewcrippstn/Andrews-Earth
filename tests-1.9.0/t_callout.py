@@ -1,0 +1,29 @@
+from aeboot19 import App
+ok = True
+def chk(name, cond, extra=''):
+    global ok; ok &= bool(cond); print(('PASS ' if cond else 'FAIL ') + name, extra)
+def place(p, x, y):
+    p.click('#tool-placemark'); p.wait_for_timeout(150); p.mouse.click(x, y); p.wait_for_timeout(400); p.click('#nn-ok'); p.wait_for_timeout(500)
+with App() as a:
+    p = a.page
+    for (x, y) in [(700, 400), (703, 402), (706, 404), (709, 406), (712, 408), (715, 410)]: place(p, x, y)
+    p.keyboard.press('Escape'); p.wait_for_timeout(900)
+    n = p.locator('.ae-leader').count()
+    chk('default leaders drawn for colliding labels', n > 0, n)
+    css = p.evaluate("(()=>{const e=document.querySelector('.ae-leader'); if(!e) return null; const c=getComputedStyle(e); return [c.borderTopWidth,c.borderTopStyle,c.borderTopColor]})()")
+    chk('default look unchanged (1px solid slate)', css and css[0] == '1px' and css[1] == 'solid' and css[2].startswith('rgba(71, 85, 105'), css)
+    p.click('#header-opts-btn'); p.wait_for_timeout(300); p.click('#opts-map-labels-config'); p.wait_for_timeout(400)
+    chk('dialog has colour, thickness, type', all(p.locator(s).count() == 1 for s in ['#ml-co-color', '#ml-co-width', '#ml-co-type']))
+    chk('type options', p.evaluate("[...document.querySelectorAll('#ml-co-type option')].map(o=>o.value).join()") == 'solid,dashed,dotted,double')
+    p.evaluate("(()=>{const c=document.getElementById('ml-co-color'); c.value='#ff0000'; c.dispatchEvent(new Event('input',{bubbles:true})); })()")
+    p.fill('#ml-co-width', '4'); p.select_option('#ml-co-type', 'dashed')
+    pv = p.evaluate("(()=>{const c=getComputedStyle(document.getElementById('ml-co-preview')); return [c.borderTopWidth,c.borderTopStyle,c.borderTopColor]})()")
+    chk('live preview follows', pv[0] == '4px' and pv[1] == 'dashed' and pv[2].startswith('rgba(255, 0, 0'), pv)
+    p.click('#ml-save'); p.wait_for_timeout(1200)
+    css = p.evaluate("(()=>{const e=document.querySelector('.ae-leader'); if(!e) return null; const c=getComputedStyle(e); return [c.borderTopWidth,c.borderTopStyle,c.borderTopColor]})()")
+    chk('leaders redrawn red 4px dashed', css and css[0] == '4px' and css[1] == 'dashed' and css[2].startswith('rgba(255, 0, 0'), css)
+    fl = p.evaluate("(()=>{const f=JSON.parse(localStorage.getItem('telco-flags'));return [f.calloutColor,f.calloutWidth,f.calloutType]})()")
+    chk('saved in flags', fl == ['#ff0000', 4, 'dashed'], fl)
+    p.screenshot(path='/tmp/callout.png', clip={'x': 560, 'y': 330, 'width': 360, 'height': 160})
+    print('errors', a.errors); chk('no page errors', not a.errors)
+print('ALL PASS' if ok else 'SOME FAIL')

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   ============================================================
-  BUILD: 2026-12-01 16:07:08 (local)
+  BUILD: 2026-12-03 00:06:18 (local)
   ------------------------------------------------------------
   MAINTENANCE RULE — READ BEFORE EDITING THIS FILE:
   Whenever the code in this file is modified in any way,
@@ -1259,6 +1259,7 @@ document.head.appendChild(s);})();</script>
                         <span class="places-count" id="subrail-count"></span>
                         <button class="hdr-icon-btn" id="hdr-search" title="Search places" aria-label="Search places"><i class="fas fa-magnifying-glass"></i></button>
                         <button class="hdr-icon-btn" id="hdr-sort" title="Sort" aria-label="Sort"><i class="fas fa-arrow-down-wide-short"></i></button>
+                        <button class="hdr-icon-btn" id="hdr-selection" title="Selection" aria-label="Selection" aria-pressed="false" style="display:none"><i class="fas fa-list-check"></i></button>
                         <button class="hdr-icon-btn" id="hdr-archive" title="View archive" aria-label="View archive" aria-pressed="false"><i class="fas fa-box-archive"></i></button>
                         <button class="hdr-icon-btn" id="header-opts-btn" title="View options" aria-label="View options" aria-haspopup="true"><i class="fas fa-sliders"></i></button>
                         <button class="hdr-icon-btn" id="hdr-t-upload" title="Upload HGT files" aria-label="Upload HGT files" style="display:none"><i class="fas fa-upload"></i></button>
@@ -1390,7 +1391,7 @@ document.head.appendChild(s);})();</script>
         <button class="sb-seg" id="sb-minimap" title="Show or hide the minimap"><i class="fas fa-map"></i> Minimap</button>
         <span class="sb-seg sb-progress" id="sb-progress" hidden><span id="sb-progress-label"></span><span class="sb-progress-track"><span class="sb-progress-fill" id="sb-progress-fill"></span></span></span>
         <div class="terrain-status" id="terrain-status"><i class="fas fa-circle" style="font-size: 0.5rem; color: var(--text-3);"></i> No terrain loaded</div>
-        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-12-01 16:07:08</span>
+        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-12-03 00:06:18</span>
     </div>
 
     <input type="file" id="file-input" accept=".hgt,.HGT" multiple style="display:none">
@@ -1517,6 +1518,7 @@ document.head.appendChild(s);})();</script>
                 showAllHeatmaps: false,
                 showMapLabels: true,            // labels are always on; each item has its own Label switch
                 showWater: false,               // Settings > Map display: draw the stored OpenFreeMap water data on the map (to check it was sourced correctly)
+                eggStopKey: { code: 'KeyS', alt: true, shift: true, ctrl: false, meta: false },   // Settings > Map display > Easter eggs: hotkey that stops every running easter egg
                 mapLabelSize: 12,
                 mapLabelOffsetX: 10,
                 mapLabelOffsetY: 0,
@@ -1545,7 +1547,10 @@ document.head.appendChild(s);})();</script>
                 // Map labels
                 mapLabelStyle: 'halo',      // halo | plain | shadow | pill | glass | dark | color
                 mapLabelTextColor: 'auto',  // auto | marker | black | white
-                mapLabelMax: 600            // most labels drawn at once (nearest the centre win)
+                mapLabelMax: 600,           // most labels drawn at once (nearest the centre win)
+                calloutColor: '#475569',    // label callout (leader) line: colour, thickness in px, type (solid | dashed | dotted | double)
+                calloutWidth: 1,
+                calloutType: 'solid'
             };
             try {
                 const saved = localStorage.getItem('telco-flags');
@@ -3993,6 +3998,17 @@ document.head.appendChild(s);})();</script>
                 }
                 return { skipped: false, out };
             }
+            // The look of the leader line that joins a moved label to its marker. Any bad or missing value falls back to the old default (thin slate solid line).
+            const CALLOUT_TYPES = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted', double: 'Double' };
+            function calloutLineSpec(f) {
+                f = f || {};
+                const color = /^#[0-9a-f]{6}$/i.test(f.calloutColor || '') ? f.calloutColor.toLowerCase() : '#475569';
+                let width = Math.round(+f.calloutWidth); if (!isFinite(width) || width < 1) width = 1; if (width > 8) width = 8;
+                const type = Object.prototype.hasOwnProperty.call(CALLOUT_TYPES, f.calloutType) ? f.calloutType : 'solid';
+                const drawn = type === 'double' ? Math.max(3, width) : width;            // a double line needs at least 3 px to show two lines
+                const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+                return { color, width, type, drawn, css: 'border-top:' + drawn + 'px ' + type + ' rgba(' + rgb.join(',') + ',0.85);margin-top:' + (-drawn / 2) + 'px' };
+            }
             /* CALLOUT-PURE:END */
             let _calloutTimer = 0;
             function scheduleCallouts() { clearTimeout(_calloutTimer); _calloutTimer = setTimeout(runCallouts, 140); }
@@ -4036,7 +4052,7 @@ document.head.appendChild(s);})();</script>
                     const len = Math.sqrt(r.lx * r.lx + r.ly * r.ly), ang = Math.atan2(r.ly, r.lx) * 180 / Math.PI;
                     const ln = document.createElement('div');
                     ln.className = 'ae-leader';
-                    ln.style.cssText = 'position:absolute;left:0;top:0;height:0;border-top:1px solid rgba(71,85,105,0.85);pointer-events:none;transform-origin:0 0;width:' + len.toFixed(1) + 'px;transform:rotate(' + ang.toFixed(1) + 'deg)';
+                    ln.style.cssText = 'position:absolute;left:0;top:0;height:0;' + calloutLineSpec(FLAGS).css + ';pointer-events:none;transform-origin:0 0;width:' + len.toFixed(1) + 'px;transform:rotate(' + ang.toFixed(1) + 'deg)';
                     lab.parentNode.insertBefore(ln, lab);
                 };
                 if (!pres.skipped) pLabs.forEach(({ id, lab, w, h }) => {
@@ -4093,6 +4109,7 @@ document.head.appendChild(s);})();</script>
                 if (ovPickIdx !== null && activeSection !== 'layers') ovStopPick(true);
                 if (activeSection !== 'layers') layersView = 'list';          // leaving the Layers tab closes the custom-service form
                 if (_renderSuspend) { _renderPending = true; return; } updateRailVisibility();
+                if (placesTab === 'selection' && !selectionIds().length) placesTab = 'places';       // nothing selected any more: the Selection tab goes away
                 updateSubrailChrome();
                 if (activeSection === 'places') renderPlacesSection();
                 else renderStaticSection(activeSection);
@@ -4102,7 +4119,7 @@ document.head.appendChild(s);})();</script>
 
             function updateSubrailChrome() {
                 const cfg = SECTIONS[activeSection];
-                subrailTitle.textContent = (activeSection === 'places' && placesTab === 'archive') ? 'Archive' : cfg.title;
+                subrailTitle.textContent = (activeSection === 'places' && placesTab === 'archive') ? 'Archive' : (activeSection === 'places' && placesTab === 'selection') ? 'Selection' : cfg.title;
 
                 const showPlaceTools = (activeSection === 'places' && placesTab === 'places');
                 hdrSortBtn.style.display = showPlaceTools ? '' : 'none';
@@ -4124,6 +4141,17 @@ document.head.appendChild(s);})();</script>
                     if (ai) ai.className = 'fas ' + (inArch ? 'fa-folder-tree' : 'fa-box-archive');
                 }
 
+                const hdrSelBtn = document.getElementById('hdr-selection');
+                if (hdrSelBtn) {                                                          // hidden until something is selected (like Archive, it has its own view and a way back)
+                    const nSel = selectionIds().length, inSel = (activeSection === 'places' && placesTab === 'selection');
+                    hdrSelBtn.style.display = (activeSection === 'places' && nSel > 0) ? '' : 'none';
+                    hdrSelBtn.classList.toggle('active', inSel);
+                    hdrSelBtn.setAttribute('aria-pressed', inSel ? 'true' : 'false');
+                    const st = inSel ? 'Back to places' : 'View selection (' + nSel + ')';
+                    hdrSelBtn.title = st; hdrSelBtn.setAttribute('aria-label', st);
+                    const si = hdrSelBtn.querySelector('i'); if (si) si.className = 'fas ' + (inSel ? 'fa-folder-tree' : 'fa-list-check');
+                }
+
                 const searchActive = showPlaceTools && (placesSearchQuery.length > 0 || placesSearchRow.classList.contains('user-open'));
                 if (searchActive) placesSearchRow.classList.add('show');
                 else placesSearchRow.classList.remove('show');
@@ -4136,6 +4164,11 @@ document.head.appendChild(s);})();</script>
                 if (activeSection === 'places' && placesTab === 'archive') {
                     panelTabsEl.style.display = '';
                     panelTabsEl.innerHTML = `<button class="panel-tab-back"><i class="fas fa-arrow-left"></i> Back to places</button><span class="panel-tab-note">${archivedNodes.length} archived item${archivedNodes.length === 1 ? '' : 's'}</span>`;
+                    panelTabsEl.querySelector('.panel-tab-back').addEventListener('click', () => { placesTab = 'places'; renderTree(); });
+                } else if (activeSection === 'places' && placesTab === 'selection') {
+                    const nSel = selectionIds().length;
+                    panelTabsEl.style.display = '';
+                    panelTabsEl.innerHTML = `<button class="panel-tab-back"><i class="fas fa-arrow-left"></i> Back to places</button><span class="panel-tab-note">${nSel} selected item${nSel === 1 ? '' : 's'}</span>`;
                     panelTabsEl.querySelector('.panel-tab-back').addEventListener('click', () => { placesTab = 'places'; renderTree(); });
                 } else {
                     panelTabsEl.style.display = 'none';
@@ -4179,6 +4212,10 @@ document.head.appendChild(s);})();</script>
                     subrailCount.style.display = '';
                 } else if (activeSection === 'places' && placesTab === 'archive') {
                     subrailCount.textContent = archivedNodes.length;
+                    subrailCount.style.display = '';
+                } else if (activeSection === 'places' && placesTab === 'selection') {
+                    subrailCount.textContent = selectionIds().length;
+                    subrailCount.title = 'Selected items';
                     subrailCount.style.display = '';
                 } else if (activeSection === 'terrain') {
                     subrailCount.textContent = terrainStore.size;
@@ -4340,6 +4377,26 @@ document.head.appendChild(s);})();</script>
                         <button class="btn btn-secondary" id="ml-use-min" style="padding:4px 9px;font-size:0.72rem;">Use as minimum</button>
                         <button class="btn btn-secondary" id="ml-use-max" style="padding:4px 9px;font-size:0.72rem;">Use as maximum</button>
                     </div>
+                    <div style="font-size:0.72rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-2);margin:4px 0 8px;">Callout lines</div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:8px;">
+                        <div>
+                            <label>Line colour</label>
+                            <input type="color" id="ml-co-color" value="${calloutLineSpec(FLAGS).color}" style="width:100%;height:36px;padding:2px;border:1px solid var(--border-hi);border-radius:8px;background:var(--surface);">
+                        </div>
+                        <div>
+                            <label>Thickness (px)</label>
+                            <input type="number" id="ml-co-width" value="${calloutLineSpec(FLAGS).width}" min="1" max="8" step="1" style="width:100%;padding:8px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--surface);color:var(--text);">
+                        </div>
+                        <div>
+                            <label>Line type</label>
+                            <select id="ml-co-type" style="width:100%;padding:8px 12px;border:1px solid var(--border-hi);border-radius:8px;background:var(--surface);font-family:inherit;">
+                                ${Object.keys(CALLOUT_TYPES).map(k => `<option value="${k}" ${calloutLineSpec(FLAGS).type === k ? 'selected' : ''}>${CALLOUT_TYPES[k]}</option>`).join('')}
+                            </select>
+                        </div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;font-size:0.72rem;color:var(--text-2);">
+                        <span>Preview</span><div style="flex:1;height:14px;position:relative;"><div id="ml-co-preview" style="position:absolute;left:0;right:0;top:7px;height:0;"></div></div>
+                    </div>
                     <div class="editor-hint">Labels are attached to markers/shape midpoints and follow the map automatically. Adjust the offset to position them relative to the icon. Set a minimum zoom to hide labels when zoomed out.</div>
                 `;
                 actions.innerHTML = `
@@ -4365,8 +4422,13 @@ document.head.appendChild(s);})();</script>
                     el.addEventListener('input', _updatePreview);
                     el.addEventListener('change', _updatePreview);
                 });
+                const _coFlags = () => ({ calloutColor: document.getElementById('ml-co-color').value, calloutWidth: document.getElementById('ml-co-width').value, calloutType: document.getElementById('ml-co-type').value });
+                const _updateCoPreview = () => { document.getElementById('ml-co-preview').style.cssText = 'position:absolute;left:0;right:0;top:7px;height:0;' + calloutLineSpec(_coFlags()).css; };
+                ['ml-co-color', 'ml-co-width', 'ml-co-type'].forEach(id => { const el = document.getElementById(id); el.addEventListener('input', _updateCoPreview); el.addEventListener('change', _updateCoPreview); });
+                _updateCoPreview();
                 _updatePreview();
                 const finish = () => {
+                    { const co = calloutLineSpec(_coFlags()); FLAGS.calloutColor = co.color; FLAGS.calloutWidth = co.width; FLAGS.calloutType = co.type; }
                     FLAGS.mapLabelStyle = document.getElementById('ml-style').value;
                     FLAGS.mapLabelTextColor = document.getElementById('ml-textcolor').value;
                     FLAGS.mapLabelSize = parseInt(document.getElementById('ml-size').value) || 12;
@@ -4381,6 +4443,7 @@ document.head.appendChild(s);})();</script>
                     FLAGS.mapLabelMaxZoom = zmax;
                     saveFlags();
                     updateMapLabels();
+                    scheduleCallouts();
                     cleanup();
                     showToast('Label settings applied', 'fa-check');
                 };
@@ -4733,6 +4796,7 @@ document.head.appendChild(s);})();</script>
             let _lastRenderedFolderId = '__init__';
             function renderPlacesSection() {
                 if (placesTab === 'archive') { renderArchiveSection(); return; }
+                if (placesTab === 'selection') { renderSelectionSection(); return; }
                 if (inPlacesSearch()) { renderSearchResults(); return; }
 
                 if (_lastRenderedFolderId !== currentFolderId) {
@@ -5302,6 +5366,87 @@ document.head.appendChild(s);})();</script>
                 if (prevView) map.setView(prevView.center, prevView.zoom, { animate: true });
                 archiveHoverState = null;
             }
+            // ==================== SELECTION TAB ====================
+            // Everything that is selected, as one flat list (selected items can sit at any folder depth, so the tree cannot show them together).
+            // It reads the same selection the Places rows use (multiSelection / selectedNodeId), so lasso, Ctrl/Shift clicks and Ctrl+A all show up here.
+            function selectionIds() {
+                if (multiSelection.size) return Array.from(multiSelection).filter(id => findNode(id));
+                return (selectedNodeId && findNode(selectedNodeId)) ? [selectedNodeId] : [];
+            }
+            function folderPathOf(id) {
+                const names = []; let loc = findParent(id), guard = 0;
+                while (loc && loc.parent && guard++ < 50) { names.unshift(loc.parent.name); loc = findParent(loc.parent.id); }
+                return names.join(' / ');
+            }
+            function setSelectionIds(ids) {
+                ids = ids.filter(id => findNode(id));
+                if (ids.length === 0) { multiSelection.clear(); selectedNodeId = null; }
+                else if (ids.length === 1) { multiSelection.clear(); selectedNodeId = ids[0]; }
+                else { multiSelection = new Set(ids); selectedNodeId = ids[ids.length - 1]; }
+                lastSelectedId = ids.length ? ids[ids.length - 1] : null;
+            }
+            // keep the edit panel in step with a changed selection (only when it is showing a multi-selection or one of the selected items)
+            function refreshEditorForSelection() {
+                if (!editorState) return;
+                const ids = selectionIds();
+                if (editorState.isBulkSelection && !editorState.folderNode) {
+                    if (ids.length > 1) openBulkEditorForSelection(); else if (ids.length === 1) openEditorPanel(findNode(ids[0])); else closeEditorPanel();
+                } else if (editorState.node && !ids.includes(editorState.node.id)) closeEditorPanel();
+            }
+            function renderSelectionSection() {
+                subrailBody.innerHTML = '';
+                subrailBody.onscroll = null;
+                subrailBody.oncontextmenu = null;
+                const ids = selectionIds();
+                if (!ids.length) {
+                    subrailBody.innerHTML = '<div class="fx-empty"><div style="font-family: \'Inter\', system-ui, sans-serif; font-weight: 600; font-size: 0.95rem; color: var(--text); margin-bottom: 6px;">Nothing selected</div><div>Use the select tool on the map, or Ctrl/Shift-click places.</div></div>';
+                    return;
+                }
+                const header = document.createElement('div');
+                header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:4px 4px 10px;font-family:"IBM Plex Mono",monospace;font-size:0.6rem;text-transform:uppercase;letter-spacing:0.14em;color:var(--text-3);';
+                const cnt = document.createElement('span'); cnt.textContent = ids.length + ' item' + (ids.length === 1 ? '' : 's');
+                const clr = document.createElement('button'); clr.id = 'selection-clear'; clr.type = 'button';
+                clr.style.cssText = 'background:transparent;border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-size:0.6rem;color:var(--text-2);cursor:pointer;font-family:inherit;text-transform:none;letter-spacing:0;';
+                clr.innerHTML = '<i class="fas fa-xmark"></i> Clear selection';
+                clr.addEventListener('click', () => { setSelectionIds([]); refreshEditorForSelection(); renderTree(); });
+                header.appendChild(cnt); header.appendChild(clr);
+                subrailBody.appendChild(header);
+                ids.forEach(id => {
+                    const node = findNode(id); if (!node) return;
+                    const row = document.createElement('div');
+                    row.className = 'fx-row multi-selected'; row.dataset.selId = id;          // not data-node-id: the Places click-follow handler must not take these rows
+                    row.style.cursor = 'pointer'; row.tabIndex = 0;
+                    if (node.visible === false) row.classList.add('hidden-item');
+                    const icon = document.createElement('div'); icon.className = 'fx-icon';
+                    let iconFa = TYPE_ICONS[node.type] || 'fa-circle', iconColor = node.meta && node.meta.color ? node.meta.color : '';
+                    if (node.type === 'placemark') { iconFa = node.meta.icon || DEFAULT_ICON; iconColor = node.meta.color || '#4d7c0f'; }
+                    else if (node.type === 'los') { iconFa = 'fa-satellite-dish'; iconColor = node.meta.color || '#ea580c'; }
+                    icon.innerHTML = iconGlyphHTML(iconFa, iconColor);
+                    row.appendChild(icon);
+                    const lab = document.createElement('div'); lab.className = 'fx-label';
+                    const nm = document.createElement('div'); nm.textContent = node.name; lab.appendChild(nm);
+                    const path = document.createElement('div'); path.className = 'sel-path'; path.textContent = folderPathOf(id) || 'Top level';
+                    path.style.cssText = 'font-size:0.62rem;color:var(--text-3);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+                    lab.appendChild(path); row.appendChild(lab);
+                    const rm = document.createElement('button'); rm.type = 'button'; rm.title = 'Remove from selection'; rm.setAttribute('aria-label', 'Remove ' + node.name + ' from the selection');
+                    rm.innerHTML = '<i class="fas fa-xmark"></i>';
+                    rm.style.cssText = 'width:24px;height:24px;border-radius:5px;background:transparent;border:1px solid transparent;color:var(--text-3);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:0.75rem;flex-shrink:0;';
+                    rm.addEventListener('click', (e) => { e.stopPropagation(); setSelectionIds(selectionIds().filter(x => x !== id)); refreshEditorForSelection(); renderTree(); });
+                    row.appendChild(rm);
+                    const focus = () => { hoverPreviewLeave(); if (node.type !== 'folder' && node.type !== 'kml') bringNodeToFront(node); zoomToNode(node); };
+                    row.addEventListener('click', focus);
+                    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === row) { e.preventDefault(); focus(); } });
+                    row.addEventListener('dblclick', (e) => { e.stopPropagation(); zoomToNode(node); });
+                    row.addEventListener('mouseenter', () => hoverPreviewEnter(node));
+                    row.addEventListener('mouseleave', () => hoverPreviewLeave(node));
+                    row.addEventListener('contextmenu', (e) => {
+                        e.preventDefault(); e.stopPropagation();
+                        if (selectionIds().length > 1) showBulkContextMenu(e.clientX, e.clientY); else showContextMenu(e.clientX, e.clientY, node);
+                    });
+                    subrailBody.appendChild(row);
+                });
+            }
+
             function renderArchiveSection() {
                 subrailBody.innerHTML = '';
                 subrailBody.onscroll = null;
@@ -6679,6 +6824,31 @@ document.head.appendChild(s);})();</script>
                         { const r = document.createElement('div'); r.className = 'static-item'; r.style.cursor = 'default';
                           r.innerHTML = '<div class="static-item-icon"><i class="fas fa-water"></i></div><div class="static-item-body"><div class="static-item-label">Fetch water data again</div><div class="static-item-desc">Clears the stored water tiles and downloads the 20 tiles again from OpenFreeMap (tiles.openfreemap.org).</div><div style="margin-top:6px"><button class="btn btn-secondary" type="button">Fetch again</button></div></div>';
                           r.querySelector('button').addEventListener('click', async () => { showToast('Fetching the water data…', 'fa-water'); await window.AEWater.refetch(); const st = window.AEWater.status(); showToast(st.phase === 'ready' ? 'Water data stored (' + st.stored + ' tiles)' : 'Water data: ' + (st.message || st.phase), 'fa-water'); rerenderSettings(); });
+                          box.appendChild(r); }
+                    }
+                    if (eggsInstalled()) {                                        // at least one optional easter egg is installed
+                        box.appendChild(settingsHeading('Easter eggs'));
+                        { const r = document.createElement('div'); r.className = 'static-item'; r.style.cursor = 'default';
+                          r.innerHTML = '<div class="static-item-icon"><i class="fas fa-keyboard"></i></div><div class="static-item-body"><div class="static-item-label">Stop all Easter eggs hotkey</div><div class="static-item-desc">Click the box, then press the keys you want. It needs Alt, Ctrl or Cmd plus another key. Esc cancels. Some combinations are taken by the browser or Windows before the page sees them; those are refused with a reason.</div><div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn btn-secondary" type="button" data-r="cap" style="min-width:190px"></button><button class="btn btn-secondary" type="button" data-r="reset">Reset to default (' + eggKeyLabel(EGG_KEY_DEFAULT) + ')</button></div></div>';
+                          const cap = r.querySelector('[data-r="cap"]'); cap.textContent = eggKeyLabel(eggStopKey());
+                          const endCapture = () => { window._eggKeyCapture = false; window.removeEventListener('keydown', onKey, true); cap.classList.remove('active'); cap.textContent = eggKeyLabel(eggStopKey()); };
+                          function onKey(e) {
+                              e.preventDefault(); e.stopPropagation();
+                              if (/^(Control|Shift|Alt|Meta|OS)(Left|Right)$/.test(e.code) || e.key === 'Dead') return;     // wait for the real key
+                              if (e.key === 'Escape') { endCapture(); return; }
+                              const k = eggKeyNormal(eggKeyFromEvent(e));
+                              if (!k) { showToast('Hold Alt, Ctrl or Cmd together with a letter, number or function key', 'fa-keyboard'); return; }
+                              const why = eggKeyReserved(k);
+                              if (why) { showToast(eggKeyLabel(k) + ' ' + why + '. Press another combination.', 'fa-triangle-exclamation'); return; }
+                              FLAGS.eggStopKey = k; saveFlags(); endCapture(); showToast('Stop Easter eggs hotkey: ' + eggKeyLabel(k), 'fa-keyboard');
+                          }
+                          cap.addEventListener('click', () => { if (window._eggKeyCapture) { endCapture(); return; } window._eggKeyCapture = true; cap.classList.add('active'); cap.textContent = 'Press the keys\u2026'; window.addEventListener('keydown', onKey, true); });
+                          cap.addEventListener('blur', () => { if (window._eggKeyCapture) endCapture(); });
+                          r.querySelector('[data-r="reset"]').addEventListener('click', () => { if (window._eggKeyCapture) endCapture(); FLAGS.eggStopKey = Object.assign({}, EGG_KEY_DEFAULT); saveFlags(); showToast('Stop Easter eggs hotkey: ' + eggKeyLabel(EGG_KEY_DEFAULT), 'fa-keyboard'); rerenderSettings(); });
+                          box.appendChild(r); }
+                        { const r = document.createElement('div'); r.className = 'static-item'; r.style.cursor = 'default';
+                          r.innerHTML = '<div class="static-item-icon"><i class="fas fa-hand"></i></div><div class="static-item-body"><div class="static-item-label">Stop Easter eggs</div><div class="static-item-desc">Stops every running easter egg now, the same as the hotkey. Each one plays its death animation if it has one (carcasses, planes going down, a crash), then disappears.</div><div style="margin-top:6px"><button class="btn btn-secondary" type="button">Stop Easter eggs</button></div></div>';
+                          r.querySelector('button').addEventListener('click', () => eggStopAll());
                           box.appendChild(r); }
                     }
                     box.appendChild(settingsHeading('Minimap'));
@@ -11770,6 +11940,21 @@ document.head.appendChild(s);})();</script>
                 if (!_mouseOverMap || !ll) { showToast('Point at the map, then press C', 'fa-info-circle'); return; }
                 copyCoords(ll.lat, ll.lng);
             }
+            /* STREETVIEW-PURE:START */
+            // Google's documented Maps URL for Street View (https://developers.google.com/maps/documentation/urls/get-started). It needs no API key and opens in Google's own page.
+            function streetViewUrl(lat, lng) {
+                lat = +lat; lng = +lng;
+                if (!isFinite(lat) || !isFinite(lng)) return '';
+                lat = Math.max(-90, Math.min(90, lat)); lng = ((lng + 180) % 360 + 360) % 360 - 180;       // the map can be panned past the date line
+                return 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + lat.toFixed(6) + ',' + lng.toFixed(6);
+            }
+            /* STREETVIEW-PURE:END */
+            function openStreetView(lat, lng) {
+                const url = streetViewUrl(lat, lng); if (!url) return;
+                const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.style.display = 'none';
+                document.body.appendChild(a); a.click(); a.remove();                               // a link click, not window.open: it is never mistaken for a pop-up
+                showToast('Opening Street View in a new tab', 'fa-street-view');
+            }
             function showMapContextMenu(latlng, x, y) {
                 const lat = latlng.lat, lng = latlng.lng;
                 const items = [
@@ -11785,6 +11970,7 @@ document.head.appendChild(s);})();</script>
                     }});
                 }
                 items.push({ sep: true });
+                items.push({ label: 'Street View', icon: 'fa-street-view', action: () => openStreetView(lat, lng) });
                 items.push({ label: 'Add placemark here…', icon: 'fa-map-pin', action: () => addPlacemarkAt(latlng) });
                 items.push({ label: 'Select with lasso', icon: 'fa-object-group', action: () => beginLasso() });
                 items.push({ label: 'Select all on map', icon: 'fa-object-group', action: () => selectAllOnMap() });
@@ -12297,8 +12483,14 @@ document.head.appendChild(s);})();</script>
                 if (arr.length === 1) { multiSelection.clear(); selectedNodeId = arr[0]; }
                 else { multiSelection = set; selectedNodeId = arr[arr.length - 1]; }
                 lastSelectedId = arr[arr.length - 1];
+                if (placesTab === 'archive') placesTab = 'places';
                 renderTree();
-                showToast(arr.length + ' selected' + (what ? ' ' + what : ''), 'fa-object-group', arr.length > 1 ? { action: { label: 'Edit', fn: () => openBulkEditorForSelection() } } : undefined);
+                // Properties open exactly as they do for a click (one item) or a multi-selection (bulk editor) in the Places panel; the map is not moved
+                try {
+                    if (arr.length === 1) { const n = findNode(arr[0]); if (n) { if (!isFolderNode(n)) bringNodeToFront(n); openEditorPanel(n, editorState && editorState.node ? editorState.activeTab : undefined, { noZoom: true }); } }
+                    else openBulkEditorForSelection();
+                } catch (err) { console.warn('Could not open Properties for the selection', err); }
+                showToast(arr.length + ' selected' + (what ? ' ' + what : ''), 'fa-object-group');
                 return arr.length;
             }
             function selectAllOnMap() { return applyMapSelection(mapSelectableLeaves().map(n => n.id), false, 'on the map'); }
@@ -12596,8 +12788,15 @@ document.head.appendChild(s);})();</script>
                 if (i < 0 || i === histIdx) return false;
                 const o = JSON.parse(hist[i].snap);
                 _undoBusy = true;
+                let reopen = null;                                          // what the edit panel was showing, so undo / redo can put it back (e.g. undoing Hide)
                 try {
-                    if (editorState) closeEditorPanel();
+                    if (editorState) {
+                        const es = editorState;
+                        if (es.isBulkSelection && es.folderNode) reopen = { kind: 'folder', id: es.folderNode.id };
+                        else if (es.isBulkSelection) reopen = { kind: 'bulk', ids: es.selectionIds.slice(), sub: es._bulkSubTab, tab: es.activeTab };
+                        else if (es.node) reopen = { kind: 'node', id: es.node.id, tab: es.activeTab };
+                        closeEditorPanel();
+                    }
                     if (typeof stopLOSTracking === 'function') stopLOSTracking();
                     const profClose = document.getElementById('profile-close');
                     if (profilePanel.classList.contains('open') && profClose) profClose.click();
@@ -12609,10 +12808,26 @@ document.head.appendChild(s);})();</script>
                     rebuildLayers();
                     renderTree();
                     histIdx = i; _lastObj = o;
+                    if (reopen) { try { restoreEditorAfterHistory(reopen); } catch (e) { console.warn('Could not reopen the edit panel', e); } }
                     await persistTreeNow();
                 } finally { _undoBusy = false; }
                 updateUndoButtons();
                 return true;
+            }
+            // After undo / redo the items are new objects, so the edit panel is reopened from the saved ids (same item, same tab) and the item is selected again.
+            function restoreEditorAfterHistory(r) {
+                if (r.kind === 'node') {
+                    const n = findNode(r.id); if (!n) return;
+                    selectedNodeId = n.id; lastSelectedId = n.id; renderTree();
+                    openEditorPanel(n, r.tab);
+                } else if (r.kind === 'bulk') {
+                    const ids = r.ids.filter(id => findNode(id)); if (!ids.length) return;
+                    multiSelection = new Set(ids); renderTree();
+                    openBulkEditorForSelection();
+                    if (editorState && editorState.isBulkSelection && r.sub) { editorState._bulkSubTab = r.sub; renderEditorBody(); }
+                } else if (r.kind === 'folder') {
+                    const f = findNode(r.id); if (f) openFolderContentsEditor(f);
+                }
             }
             async function undoTree() {
                 if (_persistTimer) await persistTreeNow();
@@ -13013,6 +13228,10 @@ document.head.appendChild(s);})();</script>
                 openEditorPanel(node, editorState ? editorState.activeTab : undefined, isFolderNode ? { noZoom: true } : undefined);
             }
             document.getElementById('btn-inspector').addEventListener('click', toggleInspector);
+            document.getElementById('hdr-selection').addEventListener('click', () => {
+                placesTab = (placesTab === 'selection') ? 'places' : 'selection';
+                renderTree();
+            });
             document.getElementById('hdr-archive').addEventListener('click', () => {
                 placesTab = (placesTab === 'archive') ? 'places' : 'archive';
                 renderTree();
@@ -13093,17 +13312,48 @@ document.head.appendChild(s);})();</script>
                     document.head.appendChild(s);
                 });
             })();
-            // Ctrl+Shift+S stops every running easter egg (dinosaurs, dogfight, cars). It only takes the key when at least one egg is installed.
+            // Stop every running easter egg (dinosaurs, dogfight, cars). Each one plays its death animation first (carcasses, planes going down, a crash) and then disappears;
+            // one with no death animation just disappears. The hotkey is settable in Settings > Map display > Easter eggs (default Alt+Shift+S) and there is a button next to it.
             function eggsInstalled() { return !!(window.DinoTracker || window.SkyDogfight || window.CarEgg); }
             function eggStopAll() {
                 let n = 0;
-                try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) { DinoEgg.clear(); n++; } } catch (e) {}
-                try { if (window.SkyDogfight && window.SkyDogfight.isRunning()) { window.SkyDogfight.stop(); n++; } } catch (e) {}
-                try { if (window.CarEgg && window.CarEgg.stop && window.CarEgg.stop()) n++; } catch (e) {}
+                try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) { if (!(typeof DinoEgg.dieAll === 'function' && DinoEgg.dieAll())) DinoEgg.clear(); n++; } } catch (e) {}
+                try { if (window.SkyDogfight && window.SkyDogfight.isRunning()) { if (typeof window.SkyDogfight.die === 'function') window.SkyDogfight.die(); else window.SkyDogfight.stop(); n++; } } catch (e) {}
+                try { if (window.CarEgg) { const f = window.CarEgg.die || window.CarEgg.stop; if (f && f()) n++; } } catch (e) {}
                 showToast(n ? 'Easter eggs stopped' : 'No easter egg is running', 'fa-hand');
             }
+            // --- the hotkey (pure helpers; matched on the physical key, so it works on any keyboard layout) ---
+            const EGG_KEY_DEFAULT = { code: 'KeyS', alt: true, shift: true, ctrl: false, meta: false };
+            function eggKeyNormal(k) {
+                if (!k || typeof k.code !== 'string' || !/^(Key[A-Z]|Digit[0-9]|F([1-9]|1[0-2])|Numpad[0-9]|Backquote|Minus|Equal|Bracket(Left|Right)|Semicolon|Quote|Comma|Period|Slash|Backslash|Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown|Insert|Delete)$/.test(k.code)) return null;
+                const o = { code: k.code, alt: !!k.alt, shift: !!k.shift, ctrl: !!k.ctrl, meta: !!k.meta };
+                return (o.alt || o.ctrl || o.meta) ? o : null;           // needs Alt, Ctrl or Cmd so ordinary typing is never caught
+            }
+            function eggKeyFromEvent(e) { return { code: e.code, alt: e.altKey, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey }; }
+            function eggKeyMatch(e, k) { return !!k && e.code === k.code && e.altKey === !!k.alt && e.shiftKey === !!k.shift && e.ctrlKey === !!k.ctrl && e.metaKey === !!k.meta; }
+            function eggKeyLabel(k) {
+                const mac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+                const c = k.code, name = /^Key/.test(c) ? c.slice(3) : /^Digit/.test(c) ? c.slice(5) : /^Numpad[0-9]$/.test(c) ? 'Num ' + c.slice(6) : /^Arrow/.test(c) ? c.slice(5) : ({ Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', PageUp: 'Page Up', PageDown: 'Page Down' })[c] || c;
+                return [k.ctrl ? 'Ctrl' : '', k.alt ? (mac ? 'Option' : 'Alt') : '', k.shift ? 'Shift' : '', k.meta ? (mac ? 'Cmd' : 'Win') : '', name].filter(Boolean).join('+');
+            }
+            // combinations the browser or the operating system takes before the page sees them (or that the app itself uses): refuse these with a reason
+            function eggKeyReserved(k) {
+                const key = (k.ctrl ? 'C' : '') + (k.alt ? 'A' : '') + (k.shift ? 'S' : '') + (k.meta ? 'M' : '') + ':' + k.code;
+                const R = {
+                    'C:KeyW': 'closes the tab', 'C:KeyT': 'opens a tab', 'C:KeyN': 'opens a window', 'CS:KeyN': 'opens a private window', 'CS:KeyT': 'reopens a tab', 'C:KeyQ': 'quits the browser', 'CS:KeyQ': 'quits the browser', 'CS:KeyW': 'closes the window',
+                    'C:KeyR': 'reloads the page', 'CS:KeyR': 'reloads the page', 'C:KeyL': 'selects the address bar', 'C:KeyD': 'bookmarks the page', 'C:KeyP': 'prints', 'C:KeyF': 'opens find', 'C:KeyH': 'opens history', 'C:KeyJ': 'opens downloads',
+                    'C:KeyS': 'saves the page', 'C:KeyU': 'shows page source', 'C:KeyO': 'opens a file', 'CS:KeyI': 'opens developer tools', 'CS:KeyJ': 'opens developer tools', 'CS:KeyC': 'opens developer tools', 'CS:KeyB': 'toggles bookmarks', 'CS:KeyDelete': 'clears browsing data',
+                    'A:ArrowLeft': 'goes back', 'A:ArrowRight': 'goes forward', 'A:F4': 'closes the window', 'C:F4': 'closes the tab', 'A:Home': 'goes to the home page',
+                    'SM:KeyS': 'is taken by Windows for the Snipping Tool', 'SM:KeyC': 'is taken by Windows', 'M:KeyL': 'locks the computer', 'M:KeyD': 'shows the desktop', 'M:KeyE': 'opens File Explorer',
+                    'C:KeyK': 'is the command palette in this app', 'C:KeyA': 'is Select all in this app', 'C:KeyZ': 'is Undo in this app', 'C:KeyY': 'is Redo in this app', 'CS:KeyZ': 'is Redo in this app', 'C:KeyC': 'copies', 'C:KeyV': 'pastes', 'C:KeyX': 'cuts',
+                    'AS:KeyD': 'is the Dino Tracker hotkey', 'AS:KeyP': 'is the Dogfight hotkey', 'AS:KeyC': 'is the Cars hotkey'
+                };
+                return R[key] || '';
+            }
+            function eggStopKey() { return eggKeyNormal(FLAGS.eggStopKey) || EGG_KEY_DEFAULT; }
             document.addEventListener('keydown', (e) => {
-                if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyS' && eggsInstalled()) { e.preventDefault(); eggStopAll(); }
+                if (e.repeat || e.defaultPrevented || window._eggKeyCapture) return;
+                if (eggKeyMatch(e, eggStopKey()) && eggsInstalled()) { e.preventDefault(); eggStopAll(); }
             });
             // EGG-HOOK:END loader
 
@@ -13376,7 +13626,7 @@ document.head.appendChild(s);})();</script>
                     ...(window.DinoTracker ? [{ title: 'Dino Tracker (easter egg, Alt+Shift+D)', icon: 'fa-dragon', run: () => window.DinoTracker.toggle() }] : []),   // EGG-HOOK palette
                     ...(window.SkyDogfight ? [{ title: 'Dogfight (easter egg, Alt+Shift+P)', icon: 'fa-plane', run: () => window.SkyDogfight.toggle() }] : []),
                     ...(window.CarEgg ? [{ title: 'Cars (easter egg, Alt+Shift+C)', icon: 'fa-car', run: () => window.CarEgg.toggle() }] : []),
-                    ...(eggsInstalled() ? [{ title: 'Stop all easter eggs (Ctrl+Shift+S)', icon: 'fa-hand', run: () => eggStopAll() }] : []),
+                    ...(eggsInstalled() ? [{ title: 'Stop all easter eggs (' + eggKeyLabel(eggStopKey()) + ')', icon: 'fa-hand', run: () => eggStopAll() }] : []),
                     { title: 'Import photos…', icon: 'fa-images', run: () => openPhotoImportDialog() },
                     { title: 'Show / hide minimap', icon: 'fa-map', run: () => setMinimap(!FLAGS.minimap) },
                     { title: 'Toggle snap to markers', icon: 'fa-magnet', run: () => { SETTINGS.snapToMarkers = !SETTINGS.snapToMarkers; saveSettings(); showToast('Snap to markers ' + (SETTINGS.snapToMarkers ? 'on' : 'off'), 'fa-magnet'); } },
@@ -13384,6 +13634,7 @@ document.head.appendChild(s);})();</script>
                     { title: 'Theme: dark', icon: 'fa-moon', run: () => setThemePref('dark') },
                     { title: 'Theme: follow system', icon: 'fa-circle-half-stroke', run: () => setThemePref('system') },
                     { title: 'Show places panel', icon: 'fa-map-location-dot', run: goSection('places') },
+                    ...(selectionIds().length ? [{ title: 'Show selection list', icon: 'fa-list-check', run: () => { goSection('places')(); placesTab = 'selection'; renderTree(); } }] : []),
                     { title: 'Show archive', icon: 'fa-box-archive', run: () => { goSection('places')(); placesTab = 'archive'; renderTree(); } },
                     { title: 'Show links panel', icon: 'fa-link', run: goSection('links') },
                     { title: 'Show terrain panel', icon: 'fa-mountain', run: goSection('terrain') },
@@ -14108,8 +14359,19 @@ document.head.appendChild(s);})();</script>
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-            const APP_VERSION = "1.8.0";
+            const APP_VERSION = "1.9.0";
             const CHANGELOG = [
+                { v: "1.9.0", date: "2026-12-03", changes: [
+                    { t: "changed", text: "Stopping easter eggs plays their death animation first, then they disappear" },
+                    { t: "changed", text: "The stop hotkey is now Alt+Shift+S, because Ctrl+Shift+S is taken on many computers" },
+                    { t: "added", text: "Settings > Map display > Easter eggs: choose your own stop hotkey, or press a Stop Easter eggs button" },
+                    { t: "fixed", text: "Undoing a Hide no longer closes the edit panel" },
+                    { t: "changed", text: "The second car now travels about as far as the first before they crash" },
+                    { t: "added", text: "Label settings can change the colour, thickness and type of the callout lines" },
+                    { t: "added", text: "Street View in the map right-click menu opens Google Street View in a new tab" },
+                    { t: "changed", text: "Selecting with the lasso now opens Properties, as selecting in the Places list does" },
+                    { t: "added", text: "A Selection tab in Places lists everything selected, whichever folder it is in" }
+                ] },
                 { v: "1.8.0", date: "2026-11-28", changes: [
                     { t: "changed", text: "Planes now fly when you zoom OUT, below the dinosaurs’ level" },
                     { t: "added", text: "Plane panel has a lowest zoom as well as a highest zoom" },

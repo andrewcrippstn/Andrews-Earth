@@ -261,7 +261,7 @@
                     p.dyT += dt; p.roll = skAng(p.roll + p.spin * 2 * dt); p.gam = Math.max(-1.1, p.gam - 0.9 * dt); p.h += 0.4 * p.spin * dt; p.speed = Math.min(200, p.speed + 8 * dt);
                     integrate(p, dt); smokeAt(p, 45, dt, true);
                     if (rng() < dt * 22) emit('fire', p.x, p.y, rnd(-6, 6), rnd(-6, 6), .5, 5, 1, { z: p.z });
-                    if (p.z <= 0 || p.dyT > 25) { p.z = Math.max(0, p.z); crash(p); }
+                    if (p.z <= 0 || p.dyT > (p.abort ? 6 : 25)) { p.z = Math.max(0, p.z); crash(p); }
                     continue;
                 }
                 if (p.hp < 35) smokeAt(p, p.hp < 15 ? 26 : 12, dt, p.hp < 15);
@@ -308,7 +308,18 @@
                 if (!D.planes.length) D.finished = true;
             }
         }
-        return { D, step, addLog };
+        // Stop-all WITH the death animation: every plane still flying goes down (smoke, spin, crash) with no score change and no winner. Returns how many were put down.
+        function killAll() {
+            let n = 0;
+            for (const p of D.planes) {
+                if (p.state !== 'alive') continue;
+                p.state = 'dying'; p.dyT = 0; p.abort = true; p.spin = (rng() < .5 ? -1 : 1) * rnd(.8, 1.6); n++;
+                if (n <= 4 && hooks.whine) hooks.whine(p);
+            }
+            D.aborted = true; if (!D.over) { D.over = true; D.overT = 0; D.endMsg = 'Dogfight stopped'; }
+            return n;
+        }
+        return { D, step, addLog, killAll };
     }
     /* SKY-SIM:END */
 
@@ -1011,7 +1022,7 @@
     }
     function endScene(msg) {
         if (!S.running) return;
-        if (!msg && sim && sim.D.over) {                                  // a fight that ends in one step (everyone down) still names its winner
+        if (!msg && sim && sim.D.over && !sim.D.aborted) {                                  // a fight that ends in one step (everyone down) still names its winner
             if (!S.resultShown) { S.resultShown = true; showResult(sim.D); }
             clearTimeout(resultTimer); resultTimer = setTimeout(hideResult, 10000);
         }
@@ -1020,6 +1031,15 @@
         if (msg) hideResult(); hoverP = null; hl = null; mapEl.style.cursor = ''; lastEnd = performance.now(); dinoRestore();
         sim = null; syncButtons(); updateList(true);
         if (msg) showToast(msg, 'fa-plane');
+    }
+    // Stop with the death animation: the planes still flying go down and crash, then the scene ends by itself (failsafe 15 s). False when no dogfight is running.
+    function dieScene() {
+        if (!S.running || !sim) return false;
+        if (sim.D.aborted) return true;
+        if (S.paused) togglePause();
+        sim.killAll(); S.hudT = 0; hideResult();
+        const sid = sim; setTimeout(() => { if (S.running && sim === sid) endScene(); }, 15000);
+        return true;
     }
     function togglePause() {
         if (!S.running) return;
@@ -1040,7 +1060,7 @@
         updateHover();
         S.hudT -= real; if (S.hudT <= 0) { S.hudT = .25; updateHud(); }
         S.listT -= real; if (S.listT <= 0) { S.listT = .25; updateList(false); }
-        if (D.over && !S.resultShown && D.overT >= RESULT_DELAY) { S.resultShown = true; showResult(D); }
+        if (D.over && !D.aborted && !S.resultShown && D.overT >= RESULT_DELAY) { S.resultShown = true; showResult(D); }
         if (D.finished) { endScene(); return; }
         S.raf = requestAnimationFrame(frame);
     }
@@ -1122,7 +1142,7 @@
     if (!watchDinoPanel()) setTimeout(watchDinoPanel, 2500);
     window.SkyDogfight = {
         version: 1, toggle: hotkeyToggle, open: openPanel, close: closePanel, isOpen: panelOpen,
-        start: () => startScene(true), stop: () => endScene('Dogfight stopped'), isRunning: () => S.running, overlays: () => overlaysOn,
+        start: () => startScene(true), stop: () => endScene('Dogfight stopped'), die: dieScene, isRunning: () => S.running, overlays: () => overlaysOn,
         debug: { sim: () => sim, state: () => S, prefs: P, rect: visibleRect, tick: () => tick(), setLastActivity: (t) => { lastActivity = t; }, setLastEnd: (t) => { lastEnd = t; } }
     };
     $('sky-panel-close').addEventListener('click', closePanel);

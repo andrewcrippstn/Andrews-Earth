@@ -431,7 +431,8 @@ const simClock0=0;let simClock=0;
 
 function stepScene(sc,dt,rdt){
   sc.age+=rdt;
-  if(sc.type==='solo')behaveSolo(sc,dt);
+  if(sc.dying)sc.dyingT+=rdt;   // stop-all: the animals have been killed, no more behaviour
+  else if(sc.type==='solo')behaveSolo(sc,dt);
   else if(sc.type==='herd'||sc.type==='pack')behaveHerd(sc,dt);
   else if(sc.type==='hunt')behaveHunt(sc,dt,rdt);
   for(const a of sc.actors){
@@ -442,7 +443,7 @@ function stepScene(sc,dt,rdt){
     if(a.state==='seized'){a.gait=0;continue;}
     integrate(a,dt);
   }
-  if(sc.type==='hunt')attachSeized(sc,rdt);
+  if(sc.type==='hunt'&&!sc.dying)attachSeized(sc,rdt);
 }
 function stepSim(dt){
   const n=Math.max(1,Math.ceil(dt/.05)),h=dt/n;
@@ -1853,13 +1854,29 @@ function spawnScene(type){
   return false;
 }
 function clearScenes(silent){for(const sc of scenes)sc.ended=true;scenes=[];if(!remainsOn)clearDecals(BLOOD);if(!silent)lastSceneEnd=performance.now();}
+/* Stop-all with a death animation: every living animal drops into the carcass state (still, bloodied, pool on the ground), stays for ~2.4 s, then the scene fades out.
+   Returns how many scenes were put to death; 0 when nothing is running. */
+function dieAll(){
+  let n=0;
+  for(const sc of scenes){
+    if(sc.ended||sc.dying)continue;
+    sc.dying=true;sc.dyingT=0;n++;
+    for(const a of sc.actors){
+      if(a.gone||a.dead)continue;
+      a.dead=true;a.state='carcass';a.speed=0;a.targetSpeed=0;a.flail=0;a.gait=0;a.bloodAmt=1;a.curl=rand(-.1,.1);a.held=false;
+      if(held===a)held=null;
+      if(GORE[goreLevel].pool)addDecal({kind:'pool',sc,x:a.x,y:a.y,size:a.sp.length*displayScale*GORE[goreLevel].pool*.5,h:0,life:260});
+    }
+  }
+  return n;
+}
 function pickAutoType(){const r=Math.random();return r<.45?'hunt':r<.70?'herd':r<.85?'solo':'pack';}
 
 /* scene housekeeping: remove departed animals, end empty / abandoned scenes */
 function housekeeping(rdt){
   const R=view.rect||{x0:0,y0:0,x1:view.size.x,y1:view.size.y},vb=viewBox(),tooFar=host.getZoom()<zoomTrigger-.7;
   for(const sc of scenes){
-    sc.alphaT=tooFar?0:1;sc.alpha+=(sc.alphaT-sc.alpha)*(1-Math.exp(-rdt*2.2));
+    sc.alphaT=(tooFar||(sc.dying&&sc.dyingT>2.4))?0:1;sc.alpha+=(sc.alphaT-sc.alpha)*(1-Math.exp(-rdt*2.2));
     let anyVisible=false;
     for(const a of sc.actors){
       if(a.gone)continue;
@@ -1869,7 +1886,7 @@ function housekeeping(rdt){
     }
     sc.unseenT=anyVisible?0:sc.unseenT+rdt;
     const alive=sc.actors.some(a=>!a.gone);
-    if(!alive||sc.unseenT>(sc.age<30?40:20)||(tooFar&&sc.alpha<.03))sc.ended=true;
+    if(!alive||sc.unseenT>(sc.age<30?40:20)||(tooFar&&sc.alpha<.03)||(sc.dying&&sc.dyingT>2.4&&sc.alpha<.03))sc.ended=true;
   }
   const before=scenes.length;scenes=scenes.filter(s=>!s.ended);
   if(before&&!scenes.length){lastSceneEnd=performance.now();if(!remainsOn)clearDecals(BLOOD);}
@@ -1959,7 +1976,7 @@ function set(o){
 }
 return {
   init,destroy,set,touch,resize:resizeCanvas,
-  spawn:spawnScene,clear:()=>clearScenes(true),clearRemains:()=>clearDecals(),
+  spawn:spawnScene,clear:()=>clearScenes(true),dieAll,clearRemains:()=>clearDecals(),
   scenes:()=>scenes,actors:()=>{const r=[];for(const sc of scenes)for(const a of sc.actors)if(!a.gone)r.push(a);return r;},
   latLngOf:a=>a.sc.toLatLng(a.x,a.y),
   notice,describe,roleOf,spriteSrc,highlight:a=>{highlight=a;},isHeld:a=>held===a,

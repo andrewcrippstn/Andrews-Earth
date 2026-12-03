@@ -64,8 +64,18 @@
             dCross: cp.cum[best.j] + best.v * (cp.cum[best.j + 1] - cp.cum[best.j])
         };
     }
+    // The crossing car should travel about as far as the ute before they meet. A road can be driven either way, so pick the direction whose run to the crossing is closest to the ute's.
+    // Returns { cross (the path to drive), dCross (metres to the crossing along it), ratio (dCross / dMain) }.
+    function carCrossChoice(hit, cp) {
+        const fwd = { cross: cp, dCross: hit.dCross }, back = { cross: null, dCross: cp.total - hit.dCross };
+        const score = (c) => Math.abs(Math.log(Math.max(c.dCross, 1) / Math.max(hit.dMain, 1)));
+        let pick = fwd;
+        if (score(back) < score(fwd)) { back.cross = carPath(cp.path.slice().reverse()); pick = back; }
+        return { cross: pick.cross, dCross: pick.dCross, ratio: pick.dCross / Math.max(hit.dMain, 1) };
+    }
+    const CAR_RATIO_MIN = 0.75, CAR_RATIO_MAX = 1.33;                   // "roughly the same distance"
     /* CAR-PURE:END */
-    window.CarEggPure = { carClampPx, carWidthPx, carSceneSeconds, carDist, carPath, carPointAt, carCrossPoint, carOffsetLL, CAR_SPEC, CAR_REF_LEN, CAR_PX_MIN, CAR_PX_MAX, CAR_PX_DEFAULT };   // tests
+    window.CarEggPure = { carClampPx, carWidthPx, carSceneSeconds, carDist, carPath, carPointAt, carCrossPoint, carCrossChoice, CAR_RATIO_MIN, CAR_RATIO_MAX, carOffsetLL, CAR_SPEC, CAR_REF_LEN, CAR_PX_MIN, CAR_PX_MAX, CAR_PX_DEFAULT };   // tests
 
     /* ===== everything below needs the app (map, DOM, sprites). If anything is missing, stay silent. ===== */
     const AEH = window.AE_EGG_HOST, SPR = window.CAR_SPRITES;
@@ -81,7 +91,7 @@
     };
     const P = { on: store.get('on', true) !== false, size: carClampPx(store.get('size', CAR_PX_DEFAULT)) };
     let DELAY_MS = 30000;                                                // "30 seconds after a route is created or modified"
-    const HOLD_CRASH_S = 6, HOLD_CLEAR_S = 1.2, FADE_S = .8, CRASH_MAX_TRIES = [0.5, 0.35, 0.65, 0.22, 0.78];
+    const HOLD_CRASH_S = 6, HOLD_CLEAR_S = 1.2, KILL_HOLD_S = 1.6, FADE_S = .8, CRASH_MAX_TRIES = [0.5, 0.35, 0.65, 0.22, 0.78];
 
     /* ---------- styles ---------- */
     const css = document.createElement('style');
@@ -163,23 +173,28 @@
     }
     // a road across the main route, found by asking the app for a road between two points either side of it (one request per try, never saved)
     async function findCross(s, tk) {
-        const h = s.hero;
+        const h = s.hero; let best = null;
         for (const t of CRASH_MAX_TRIES) {
             if (tk !== token) return;
-            const d0 = h.total * t, Pt = carPointAt(h, d0), A = carPointAt(h, d0 - 20), B = carPointAt(h, d0 + 20), k = Math.cos(Pt[0] * Math.PI / 180);
+            const d0 = Math.min(h.total * t, 40000 * t), off = carClamp(d0, 300, 40000);    // long routes: the crash happens within the first ~40 km, so the crossing car's road can be as long as the ute's run             // the crossing road starts about as far from the crossing as the ute's run to it, so the two drives are about equally long
+            const Pt = carPointAt(h, d0), A = carPointAt(h, d0 - 20), B = carPointAt(h, d0 + 20), k = Math.cos(Pt[0] * Math.PI / 180);
             let dx = (B[1] - A[1]) * k, dy = B[0] - A[0]; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
-            const p1 = carOffsetLL(Pt, -dy * s.off, dx * s.off), p2 = carOffsetLL(Pt, dy * s.off, -dx * s.off);
+            const p1 = carOffsetLL(Pt, -dy * off, dx * off), p2 = carOffsetLL(Pt, dy * off, -dx * off);
             let geo = null;
             try { geo = await AEH.lookupRoad(p1, p2); } catch (e) { geo = null; }
             if (tk !== token) return;
-            if (!geo || geo.length < 2) { if (geo === null && !navigator.onLine) return; continue; }
+            if (!geo || geo.length < 2) { if (geo === null && !navigator.onLine) break; continue; }
             const cp = carPath(geo);
-            if (cp.total > s.off * 6) continue;                                  // ignore long detours
+            if (cp.total > off * 6) continue;                                    // ignore long detours
             const hit = carCrossPoint(h, cp, Pt);
             if (!hit || hit.dCross < cp.total * 0.15 || hit.dCross > cp.total * 0.85) continue;
-            s.cross = cp; s.dMain = hit.dMain; s.dCross = hit.dCross; s.xc = mkCar(racer(), cp.path[0]);
-            return;
+            const ch = carCrossChoice(hit, cp), sc = Math.abs(Math.log(ch.ratio));
+            if (!best || sc < best.sc) best = { sc, ch, hit };
+            if (ch.ratio >= CAR_RATIO_MIN && ch.ratio <= CAR_RATIO_MAX) break;   // about the same distance: good enough, stop looking
         }
+        if (!best || tk !== token) return;                                       // none found: the ute drives alone
+        const { ch, hit } = best;
+        s.cross = ch.cross; s.dMain = hit.dMain; s.dCross = ch.dCross; s.xc = mkCar(racer(), ch.cross.path[0]);
     }
     async function play(info) {
         stopScene();
@@ -198,6 +213,16 @@
         const mpp = metresPerPx(), ppm = P.size / CAR_REF_LEN;               // screen px per metre of the reference car: the same at every zoom
         sizeCar(s.hc); if (s.xc) sizeCar(s.xc);
         if (s.t0 === null) { s.t0 = now; s.hc.img.style.opacity = 1; if (s.xc) s.xc.img.style.opacity = 1; }
+        if (s.kill) {                                                       // stop-all while driving: both cars crash where they are now, hold briefly, fade, go
+            if (s.kill.t0 === null) { s.kill.t0 = now; s.hit = true; s.fx = boom(s.hc.base); s.fx2 = s.xc ? boom(s.xc.base) : null; }
+            const e = 1 - Math.pow(1 - Math.min(1, (now - s.kill.t0) / 800), 3), o = s.xc || s.hc;
+            wreck(s.hc, o, e, 70, ppm); if (s.xc) wreck(s.xc, s.hc, e, -95, ppm);
+            [s.fx, s.fx2].forEach(f => { const el = f && f.getElement(); if (el && el.firstChild) el.firstChild.style.transform = `scale(${P.size / 50})`; });
+            const ov = (now - s.kill.t0) / 1000 - 0.8;
+            if (ov > KILL_HOLD_S) { s.hc.img.style.opacity = 0; if (s.xc) s.xc.img.style.opacity = 0; [s.fx, s.fx2].forEach(f => { const el = f && f.getElement(); if (el) el.style.opacity = 0; }); }
+            if (ov > KILL_HOLD_S + FADE_S) { stopScene(); return; }
+            frameId = requestAnimationFrame(tick); return;
+        }
         const x = s.cross, tc = x ? s.dMain / (s.hero.total / s.dur) : 0, T = x ? tc + 0.8 : s.dur, t = Math.min(T, (now - s.t0) / 1000);
         if (!x || t < tc) {
             drive(s.hc, s.hero, Math.min(s.hero.total, t * s.hero.total / s.dur), mpp);
@@ -208,7 +233,7 @@
             wreck(s.hc, s.xc, e, 70, ppm); wreck(s.xc, s.hc, e, -95, ppm);
             const fx = s.fx.getElement(); if (fx && fx.firstChild) fx.firstChild.style.transform = `scale(${P.size / 50})`;
         }
-        const over = (now - s.t0) / 1000 - T, hold = x ? HOLD_CRASH_S : HOLD_CLEAR_S;          // plays once, holds a moment, fades, goes
+        const over = (now - s.t0) / 1000 - T, hold = s.hurry ? Math.min(s.hurry, x ? HOLD_CRASH_S : HOLD_CLEAR_S) : (x ? HOLD_CRASH_S : HOLD_CLEAR_S);          // plays once, holds a moment, fades, goes
         if (over > hold) { s.hc.img.style.opacity = 0; if (s.xc) s.xc.img.style.opacity = 0; if (s.fx && s.fx.getElement()) s.fx.getElement().style.opacity = 0; }
         if (over > hold + FADE_S) { stopScene(); return; }
         frameId = requestAnimationFrame(tick);
@@ -288,8 +313,20 @@
 
     // Stops a drive in progress and cancels every pending 30 s timer (the next route change arms it again). True if anything was stopped.
     function stopAll() { const had = !!scene || timers.size > 0; timers.forEach((t, id) => clearTimer(id)); if (scene) stopScene(); status(); return had; }
+    // Stop-all WITH the death animation: pending timers are cancelled; a drive with a crossing car crashes at once (or, if it already crashed, the wrecks go after a short hold);
+    // anything with no crash to play (still looking for a road, or the ute alone) just disappears. True if anything was stopped.
+    function dieAll() {
+        const had = !!scene || timers.size > 0; timers.forEach((t, id) => clearTimer(id));
+        const s = scene;
+        if (s) {
+            if (s.go && s.xc && !s.hit && !s.kill) s.kill = { t0: null };
+            else if (s.hit && !s.kill) s.hurry = KILL_HOLD_S;
+            else if (!s.kill) stopScene();
+        }
+        status(); return had;
+    }
     window.CarEgg = {
-        version: 1, toggle, open, close, isOpen, stop: stopAll,
+        version: 1, toggle, open, close, isOpen, stop: stopAll, die: dieAll,
         debug: { prefs: P, zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }), scene: () => scene, setDelay(ms) { DELAY_MS = +ms; }, pending: () => timers.size, play: (id) => { const i = AEH.getRoute(id); return i ? play(i) : false; } }
     };
 })();
