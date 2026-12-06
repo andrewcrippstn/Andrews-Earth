@@ -1142,7 +1142,7 @@
     if (!watchDinoPanel()) setTimeout(watchDinoPanel, 2500);
     window.SkyDogfight = {
         version: 1, toggle: hotkeyToggle, open: openPanel, close: closePanel, isOpen: panelOpen,
-        start: () => startScene(true), stop: () => endScene('Dogfight stopped'), die: dieScene, isRunning: () => S.running, overlays: () => overlaysOn,
+        start: () => startScene(true), stop: () => endScene('Dogfight stopped'), die: dieScene, isDying: () => !!(S.running && sim && sim.D && sim.D.aborted), isRunning: () => S.running, overlays: () => overlaysOn,
         debug: { sim: () => sim, state: () => S, prefs: P, rect: visibleRect, tick: () => tick(), setLastActivity: (t) => { lastActivity = t; }, setLastEnd: (t) => { lastEnd = t; } }
     };
     $('sky-panel-close').addEventListener('click', closePanel);
@@ -1261,3 +1261,4 @@
     setInterval(tick, 500);
     syncRows(); syncButtons(); syncSliderText();
 })();
+

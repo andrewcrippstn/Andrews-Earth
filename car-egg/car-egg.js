@@ -106,8 +106,8 @@
     @keyframes ce-spark { to { transform: translate(var(--x), var(--y)) scale(.2); opacity: 0; } }
     @keyframes ce-puff { 0% { transform: translate(0,0) scale(.4); opacity: .75; } 100% { transform: translate(var(--dx), -52px) scale(2.6); opacity: 0; } }
     .ce-car { transition: opacity ${FADE_S}s ease; }
-    .ce-panel { position: fixed; right: 16px; bottom: 56px; z-index: 5003; width: 300px; max-width: calc(100vw - 32px); padding: 10px 12px 12px; border-radius: 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border-hi); box-shadow: 0 12px 32px rgba(0,0,0,.3); font: 0.8rem system-ui, sans-serif; }
-    .ce-panel[hidden] { display: none; }
+    .editor-panel.car-panel { z-index: 1601; transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.3s; visibility: hidden; }
+    .editor-panel.car-panel.open { visibility: visible; transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s; }
     .ce-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
     .ce-head b { font-size: .85rem; }
     .ce-x { padding: 0 8px; border: 0; background: transparent; font-size: 18px; line-height: 22px; color: var(--text-3); cursor: pointer; border-radius: 6px; }
@@ -121,8 +121,8 @@
     .ce-btn { width: 100%; padding: 6px 8px; font: inherit; color: var(--text-2); background: var(--surface); border: 1px solid var(--border-hi); border-radius: 8px; cursor: pointer; }
     .ce-btn:hover { background: var(--surface-soft); }
     .ce-status { margin-top: 8px; min-height: 1.2em; color: var(--text-3); font-size: .72rem; }
-    .ce-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-    @media (max-width: 700px) { .ce-panel { right: 8px; bottom: 90px; } }`;
+    .car-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    `;
     document.head.appendChild(css);
 
     /* ---------- scene ---------- */
@@ -240,7 +240,7 @@
     }
 
     /* ---------- when to play ---------- */
-    const busyElsewhere = () => { try { return !!(window.SkyDogfight && window.SkyDogfight.isRunning && window.SkyDogfight.isRunning()); } catch (e) { return false; } };
+    const busyElsewhere = () => { try { return !!((window.SkyDogfight && window.SkyDogfight.isRunning && window.SkyDogfight.isRunning()) || (window.TrackDayEgg && window.TrackDayEgg.isRunning && window.TrackDayEgg.isRunning())); } catch (e) { return false; } };
     function clearTimer(id) { const t = timers.get(id); if (t) { clearTimeout(t.h); timers.delete(id); } }
     function arm(id, ms, tries) {
         clearTimer(id);
@@ -265,18 +265,18 @@
     });
 
     /* ---------- panel (Alt+Shift+C) ---------- */
-    const panel = document.createElement('div'); panel.className = 'ce-panel'; panel.id = 'car-panel'; panel.hidden = true;
+    const panel = document.createElement('div'); panel.className = 'editor-panel egg-slot car-panel'; panel.id = 'car-panel';
     panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Car easter egg');
-    panel.innerHTML = '<div class="ce-head"><b>Cars</b><button type="button" class="ce-x" aria-label="Close (Esc)" title="Close (Esc)">\u00d7</button></div>'
+    panel.innerHTML = '<div class="editor-panel-header"><div class="editor-panel-title">Cars<small>Easter egg \u00b7 Alt+Shift+C to close</small></div><button type="button" class="editor-panel-close ce-x" aria-label="Close (Esc)" title="Close (Esc)"><i class="fas fa-times"></i></button></div><div class="editor-panel-body">'
         + '<label class="ce-row"><input type="checkbox" id="ce-on"><span>Drive a car 30 seconds after a route is created or changed</span></label>'
         + '<div class="ce-field"><label for="ce-size">Car size on screen</label><div class="ce-val"><input type="range" id="ce-size" min="' + CAR_PX_MIN + '" max="' + CAR_PX_MAX + '" step="2"><span id="ce-size-val"></span></div></div>'
         + '<p class="ce-note">The size stays the same at every zoom level.</p>'
         + '<button type="button" class="ce-btn" id="ce-play">Show it now on the latest route</button>'
-        + '<div class="ce-status" id="ce-status" role="status"></div>';
-    document.body.appendChild(panel);
+        + '<div class="ce-status" id="ce-status" role="status"></div></div>';
+    (document.querySelector('.map-area') || document.body).appendChild(panel);   // the properties slot, like the Dino and Dogfight panels
     const $ = (id) => panel.querySelector('#' + id), onEl = $('ce-on'), sizeEl = $('ce-size'), valEl = $('ce-size-val'), statEl = $('ce-status');
     let opener = null, ticker = 0, note = '';
-    const isOpen = () => !panel.hidden;
+    const isOpen = () => panel.classList.contains('open');
     function status() {
         if (!isOpen()) return;
         let txt = note;
@@ -290,11 +290,11 @@
     }
     function syncUI() { onEl.checked = P.on; sizeEl.value = P.size; valEl.textContent = P.size + ' px'; }
     function open() {
-        if (isOpen()) return; opener = document.activeElement; syncUI(); note = ''; panel.hidden = false; status();
-        clearInterval(ticker); ticker = setInterval(status, 1000); sizeEl.focus();
+        if (isOpen()) return; opener = document.activeElement; syncUI(); note = ''; if (AEH.closeEditorPanel) { try { AEH.closeEditorPanel(); } catch (e) {} } panel.classList.add('open'); if (AEH.syncDock) AEH.syncDock(); status();
+        clearInterval(ticker); ticker = setInterval(status, 1000); try { sizeEl.focus({ preventScroll: true }); } catch (e) {}
     }
     function close() {
-        if (!isOpen()) return; panel.hidden = true; clearInterval(ticker);
+        if (!isOpen()) return; panel.classList.remove('open'); if (AEH.syncDock) AEH.syncDock(); clearInterval(ticker);
         if (opener && opener.focus && document.contains(opener)) { try { opener.focus(); } catch (e) {} } opener = null;
     }
     const toggle = () => (isOpen() ? close() : open());
@@ -326,7 +326,8 @@
         status(); return had;
     }
     window.CarEgg = {
-        version: 1, toggle, open, close, isOpen, stop: stopAll, die: dieAll,
+        version: 1, toggle, open, close, isOpen, stop: stopAll, die: dieAll, isDying: () => !!(scene && (scene.kill || scene.hurry)),
         debug: { prefs: P, zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }), scene: () => scene, setDelay(ms) { DELAY_MS = +ms; }, pending: () => timers.size, play: (id) => { const i = AEH.getRoute(id); return i ? play(i) : false; } }
     };
 })();
+

@@ -1,0 +1,5 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"name":"Hut A"},"geometry":{"type":"Point","coordinates":[146.6020,-42.4470]}},
+{"type":"Feature","properties":{"name":"Hut B"},"geometry":{"type":"Point","coordinates":[146.6050,-42.4440]}},
+{"type":"Feature","properties":{"name":"Track"},"geometry":{"type":"LineString","coordinates":[[146.598,-42.452],[146.602,-42.449],[146.606,-42.447],[146.610,-42.443],[146.614,-42.440]]}},
+{"type":"Feature","properties":{"name":"Block"},"geometry":{"type":"Polygon","coordinates":[[[146.596,-42.442],[146.601,-42.442],[146.601,-42.439],[146.596,-42.439],[146.596,-42.442]]]}}]}

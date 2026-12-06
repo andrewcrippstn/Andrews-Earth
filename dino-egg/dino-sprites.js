@@ -10,3 +10,4 @@ const dinoSkeletons={"rex": "data:image/webp;base64,UklGRtxJAABXRUJQVlA4WAoAAAAQ
 const SKEL_H={"rex": 0.956, "raptor": 0.788, "trike": 0.818, "stego": 0.843, "brachio": 1.033};
 window.DINO_EGG_SPRITES={dinoAssets,dinoSkeletons,SKEL_H};
 })();
+

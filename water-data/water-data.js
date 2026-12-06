@@ -287,3 +287,4 @@
     const start = () => load();
     if (window.requestIdleCallback) setTimeout(() => requestIdleCallback(start, { timeout: 6000 }), 2500); else setTimeout(start, 3500);
 })();
+

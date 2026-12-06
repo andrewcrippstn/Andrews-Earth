@@ -1,72 +1,31 @@
 #!/usr/bin/env python3
-"""Builds andrews-earth-single.html: index.html with assets/ae-images.js and the three dino-egg/*.js files
-sky-egg/sky-egg.js the two car-egg/*.js files and water-data/water-data.js embedded, so the whole app is ONE file (Leaflet / Font Awesome / Google Fonts still come from their CDNs).
-Custom map services are added in the app (Layers panel) and saved in the browser, so nothing private is built in.
-Run from anywhere:  python3 tools/build-single.py"""
-import pathlib
-root=pathlib.Path(__file__).resolve().parent.parent
-rd=lambda p:(root/p).read_text(encoding='utf-8')
-def safe(t):                      # keep the embedded text from ending / confusing its <script> element
-    return t.replace('</script','<\\/script').replace('<!--','<\\!--')
-html=rd('index.html')
-
-# 1. AE-IMAGES loader -> data inline, icons applied immediately
-a=html.index('<script data-ae-images>');b=html.index('</script>',a)+len('</script>')
-inline_imgs='<script data-ae-images>'+rd('assets/ae-images.js').replace('</script','<\\/script')+'''
-(function(){var I=window.AE_IMAGES;window.__aeImagesReady=Promise.resolve();if(!I)return;
-(I.icons||[]).forEach(function(i){var l=document.createElement('link');l.rel=i.rel;if(i.type)l.type=i.type;if(i.sizes)l.sizes=i.sizes;l.href=i.href;document.head.appendChild(l);});
-function brand(){var el=document.querySelector('.brand-mark');if(el&&I.brandMark&&!el.querySelector('img')){var im=document.createElement('img');im.src=I.brandMark;im.alt='';im.width=30;im.height=30;el.appendChild(im);}}
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',brand);else brand();})();</script>'''
-html=html[:a]+inline_imgs+html[b:]
-
-# 2. Dino egg loader -> run the embedded copies instead of fetching dino-egg/*.js
-old_start=html.index("['dino-sprites.js', 'dino-egg.js', 'dino-ae-ui.js'].forEach((f) => {")
-old_end=html.index("});",html.index("document.head.appendChild(s);",old_start))+3
-new_loader=("['dino-sprites.js', 'dino-egg.js', 'dino-ae-ui.js'].forEach((f) => {\n"
-"                    const src = document.querySelector('script[data-embedded=\"' + f + '\"]'); if (!src) return;\n"
-"                    const s = document.createElement('script'); s.textContent = src.textContent;   // single-file build: run the embedded copy, in order\n"
-"                    document.head.appendChild(s);\n"
-"                });")
-html=html[:old_start]+new_loader+html[old_end:]
-
-# 2b. Dogfight egg loader -> same idea, one file
-old_start=html.index("['sky-egg.js'].forEach((f) => {")
-old_end=html.index("});",html.index("document.head.appendChild(s);",old_start))+3
-new_loader=("['sky-egg.js'].forEach((f) => {\n"
-"                    const src = document.querySelector('script[data-embedded=\"' + f + '\"]'); if (!src) return;\n"
-"                    const s = document.createElement('script'); s.textContent = src.textContent;   // single-file build: run the embedded copy\n"
-"                    document.head.appendChild(s);\n"
-"                });")
-html=html[:old_start]+new_loader+html[old_end:]
-
-# 2c. Cars egg loader -> same idea, two files in order
-old_start=html.index("['car-sprites.js', 'car-egg.js'].forEach((f) => {")
-old_end=html.index("});",html.index("document.head.appendChild(s);",old_start))+3
-new_loader=("['car-sprites.js', 'car-egg.js'].forEach((f) => {\n"
-"                    const src = document.querySelector('script[data-embedded=\\\"' + f + '\\\"]'); if (!src) return;\n"
-"                    const s = document.createElement('script'); s.textContent = src.textContent;   // single-file build: run the embedded copy, in order\n"
-"                    document.head.appendChild(s);\n"
-"                });")
-html=html[:old_start]+new_loader+html[old_end:]
-
-# 2d. Water data loader -> the embedded copy, then apply the saved "show on map" setting
-w_start=html.index("['water-data.js'].forEach((f) => {")
-w_end=html.index("});",html.index("document.head.appendChild(s);",w_start))+3
-w_loader=("['water-data.js'].forEach((f) => {\n"
-"                    const src = document.querySelector('script[data-embedded=\\\"' + f + '\\\"]'); if (!src) return;\n"
-"                    const s = document.createElement('script'); s.textContent = src.textContent;   // single-file build: run the embedded copy\n"
-"                    document.head.appendChild(s); applyWaterFlag();\n"
-"                });")
-html=html[:w_start]+w_loader+html[w_end:]
-
-# 3. embedded egg sources (inert text/plain blocks) just before </body>
-blocks=''.join('<script type="text/plain" data-embedded="%s">\n%s\n</script>\n'%(f,safe(rd('dino-egg/'+f))) for f in ['dino-sprites.js','dino-egg.js','dino-ae-ui.js'])
-blocks+=''.join('<script type="text/plain" data-embedded="%s">\n%s\n</script>\n'%(f,safe(rd('car-egg/'+f))) for f in ['car-sprites.js','car-egg.js'])
-blocks+='<script type="text/plain" data-embedded="water-data.js">\n%s\n</script>\n'%safe(rd('water-data/water-data.js'))
-blocks+='<script type="text/plain" data-embedded="sky-egg.js">\n%s\n</script>\n'%safe(rd('sky-egg/sky-egg.js'))
-# they must exist before the main script runs the loader, so put them right after <body>
-i=html.index('<body>')+len('<body>')
-html=html[:i]+'\n'+blocks+html[i:]
-
-(root/'andrews-earth-single.html').write_text(html,encoding='utf-8')
-print('wrote andrews-earth-single.html',len(html)//1024,'KB')
+"""Builds the single-file app from the project folders.
+   python3 tools/build-single.py [--out andrews-earth-single.html] [--stamp "YYYY-MM-DD HH:MM:SS"]
+   1. assets/ae-images.js is put inside the <script data-ae-images> block (the line `<script src="assets/ae-images.js">` before it is dropped);
+   2. every plug-in file is embedded as <script type="text/plain" data-embedded="NAME"> at the BUILD-EMBED comment (the loaders in index.html run the
+      embedded copy when it exists and otherwise load the file next to index.html);
+   3. with --stamp, the BUILD line in the header and the BUILD-FOOTER text are set to that date and time.
+   Run it from the project folder. Never hand-edit the built file."""
+import argparse, os, re, sys
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLUGINS = ['dino-egg/dino-sprites.js', 'dino-egg/dino-egg.js', 'dino-egg/dino-ae-ui.js', 'car-egg/car-sprites.js', 'car-egg/car-egg.js', 'water-data/water-data.js',
+           'sky-egg/sky-egg.js', 'earth3d/earth3d.js', 'detail-inset/detail-inset.js', 'sea-creatures-egg/sea-creatures-egg.js']       # order matters (sprites before the egg that uses them)
+ap = argparse.ArgumentParser(); ap.add_argument('--out', default=os.path.join(ROOT, 'andrews-earth-single.html')); ap.add_argument('--stamp'); a = ap.parse_args()
+def rd(p): return open(os.path.join(ROOT, p), encoding='utf-8').read()
+s = rd('index.html')
+def once(old, new, label):
+    global s
+    if s.count(old) != 1: sys.exit('BUILD ERROR (%s): found %d times' % (label, s.count(old)))
+    s = s.replace(old, new)
+img = rd('assets/ae-images.js') if os.path.exists(os.path.join(ROOT, 'assets/ae-images.js')) else ''
+once('<script src="assets/ae-images.js"></script>\n<script data-ae-images>/*AE-IMAGES-LOADER*/\n', '<script data-ae-images>' + img + '\n', 'ae-images')
+block = ''
+for p in PLUGINS:
+    code = rd(p)
+    if '</script' in code.lower(): sys.exit('BUILD ERROR: %s contains "</script"' % p)
+    block += '<script type="text/plain" data-embedded="%s">\n%s</script>\n' % (os.path.basename(p), code if code.endswith('\n') else code + '\n')
+once('<!-- BUILD-EMBED: build-single.py puts the plug-in files here (single-file build only) -->\n', block, 'embed')
+if a.stamp:
+    s, n = re.subn(r'BUILD: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(local\)', 'BUILD: %s (local)' % a.stamp, s, count=1); assert n == 1, 'BUILD line'
+    s, n = re.subn(r'(id="sb-build"[^>]*>Build )\d{4}-\d\d-\d\d \d\d:\d\d:\d\d', r'\g<1>' + a.stamp, s, count=1); assert n == 1, 'BUILD-FOOTER'
+open(a.out, 'w', encoding='utf-8').write(s); print('written', a.out, len(s))

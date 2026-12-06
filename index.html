@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   ============================================================
-  BUILD: 2026-12-03 05:24:44 (local)
+  BUILD: 2026-12-06 22:40:00 (local)
   ------------------------------------------------------------
   MAINTENANCE RULE — READ BEFORE EDITING THIS FILE:
   Whenever the code in this file is modified in any way,
@@ -42,11 +42,18 @@
   calls eggRouteNotify; the host publishes onRouteChange / getRoute /
   lookupRoad). Without that folder the app runs normally. Read
   car-egg/README-AI.md before touching it.
+  TRACK DAY RACE (easter egg, the only one that also runs in 3D) lives in ./trackday-egg/trackday-egg.js (one file, generated from Track Day 3D by the trackday-egg-integration skill;
+  NOT embedded in the single-file build). Loader: loadTrackDay. Hooks: EGG-HOOK loader, EGG_REG row, eggStopAll, eggsInstalled, palette, and in earth3d.js the overlay hook
+  (Earth3D.overlay) plus the .osm.pbf hand-over in loadOsmFiles. Its panel is #race-panel. Without the file the app runs normally. tools/apply-trackday-egg.py applied these hooks.
   WATER DATA (not an egg, same kind of plug-in) lives in ./water-data/
   (water-data.js, README-AI.md). Loader: loadWater. Host: isWater(lat,lng)
   and the Settings rows "Show water data on the map" / "Fetch water data
   again" (shown only when the plug-in is loaded). Without that folder the app
   runs normally and the dinosaurs simply have no water test.
+  MYTHICAL SEA CREATURES MAP (fifth optional plug-in, an always-on old-map frame, not a typical egg) lives in ./sea-creatures-egg/ (sea-creatures-egg.js, README-AI.md; the 10 MB
+  tasmania-map-assets.js sits next to it, or next to the single file, and is optional). Loader: loadSeaCreaturesMap. Its settings panel is #sc-panel.
+  EASTER EGGS LIST (EGG-HOOK hub, just before EGG-HOOK:END): #eggs-panel lists the installed eggs in the properties slot; ONE hotkey (FLAGS.eggListKey,
+  default Alt+Shift+E) opens it; every egg panel (#egg-panel, #sky-panel, #car-panel, #race-panel, #sc-panel) has a back button to it. A new egg = a row in EGG_REG.
   ------------------------------------------------------------
   CHANGELOG — every code change needs an entry. Search this file for
   "CHANGELOG:START": bump APP_VERSION and add an entry at the TOP of
@@ -70,14 +77,12 @@
 <script data-boot>try{var p=localStorage.getItem("te-theme")||"system";var d=p==="dark"||(p==="system"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light");}catch(e){}</script>
 <!-- AE-IMAGES (optional): the favicon and brand image are NOT embedded here. They live in ./assets/ae-images.js (heavy base64 data, do not read or
      edit it). If that file is missing the app runs normally with no favicon and the plain brand-mark tile. Keep this loader. -->
-<script data-ae-images>(function(){var s=document.createElement('script');s.src='assets/ae-images.js';
-var done;window.__aeImagesReady=new Promise(function(res){done=res;setTimeout(res,8000);});
-s.onload=function(){try{var I=window.AE_IMAGES;if(!I)return;
+<script src="assets/ae-images.js"></script>
+<script data-ae-images>/*AE-IMAGES-LOADER*/
+(function(){var I=window.AE_IMAGES;window.__aeImagesReady=Promise.resolve();if(!I)return;
 (I.icons||[]).forEach(function(i){var l=document.createElement('link');l.rel=i.rel;if(i.type)l.type=i.type;if(i.sizes)l.sizes=i.sizes;l.href=i.href;document.head.appendChild(l);});
 function brand(){var el=document.querySelector('.brand-mark');if(el&&I.brandMark&&!el.querySelector('img')){var im=document.createElement('img');im.src=I.brandMark;im.alt='';im.width=30;im.height=30;el.appendChild(im);}}
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',brand);else brand();}catch(e){}finally{done();}};
-s.onerror=function(){console.info('assets/ae-images.js not found: running without the embedded icon images.');done();};
-document.head.appendChild(s);})();</script>
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',brand);else brand();})();</script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
@@ -1156,6 +1161,8 @@ document.head.appendChild(s);})();</script>
 </style>
 </head>
 <body>
+<!-- BUILD-EMBED: build-single.py puts the plug-in files here (single-file build only) -->
+
 <div id="boot" aria-hidden="true"><img id="boot-img" alt=""></div>
 <script>
 (function(){
@@ -1391,7 +1398,7 @@ document.head.appendChild(s);})();</script>
         <button class="sb-seg" id="sb-minimap" title="Show or hide the minimap"><i class="fas fa-map"></i> Minimap</button>
         <span class="sb-seg sb-progress" id="sb-progress" hidden><span id="sb-progress-label"></span><span class="sb-progress-track"><span class="sb-progress-fill" id="sb-progress-fill"></span></span></span>
         <div class="terrain-status" id="terrain-status"><i class="fas fa-circle" style="font-size: 0.5rem; color: var(--text-3);"></i> No terrain loaded</div>
-        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-12-03 05:24:44</span>
+        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-12-06 22:40:00</span>
     </div>
 
     <input type="file" id="file-input" accept=".hgt,.HGT" multiple style="display:none">
@@ -1413,7 +1420,7 @@ document.head.appendChild(s);})();</script>
         <div class="cl-list" id="cl-list"></div>
     </div>
     <div class="drop-overlay" id="drop-overlay" aria-hidden="true">
-        <div class="drop-card"><i class="fas fa-file-import"></i><div>Drop to import</div><small>KML, GeoJSON or HGT terrain files</small></div>
+        <div class="drop-card"><i class="fas fa-file-import"></i><div>Drop to import</div><small>KML, GeoJSON, HGT terrain or .osm.pbf building files</small></div>
     </div>
 
     <div class="cmdk-overlay" id="cmdk-overlay">
@@ -1518,6 +1525,7 @@ document.head.appendChild(s);})();</script>
                 showAllHeatmaps: false,
                 showMapLabels: true,            // labels are always on; each item has its own Label switch
                 showWater: false,               // Settings > Map display: draw the stored OpenFreeMap water data on the map (to check it was sourced correctly)
+                eggListKey: { code: 'KeyE', alt: true, shift: true, ctrl: false, meta: false },   // Settings > Map display > Easter eggs: the ONE hotkey that opens the Easter eggs list in the properties panel
                 eggStopKey: { code: 'KeyA', alt: true, shift: true, ctrl: false, meta: false },   // Settings > Map display > Easter eggs: hotkey that stops every running easter egg
                 mapLabelSize: 12,
                 mapLabelOffsetX: 10,
@@ -1644,7 +1652,7 @@ document.head.appendChild(s);})();</script>
                 }
                 toast.classList.add('show');
                 clearTimeout(toastTimer);
-                toastTimer = setTimeout(() => toast.classList.remove('show'), (opts.detail || opts.action) ? 6500 : 2400);
+                toastTimer = setTimeout(() => toast.classList.remove('show'), (opts.detail || opts.action) ? 6500 : (opts.duration || 2400));
             }
             function showErrorDetail(err, context) {
                 const overlay = document.getElementById('error-overlay');
@@ -1913,7 +1921,7 @@ document.head.appendChild(s);})();</script>
             const MAP_ZOOM_CEILING = 25;   // the closest the map can ever zoom; Settings > Map display can set a lower limit (mapMaxZoom)
             function mapMaxZoom() { return clampMaxZoom(FLAGS.mapMaxZoom); }
             const _mapOpts = {
-                center: [-42.0, 146.6], zoom: 7,
+                center: [-42.0, 146.6], zoom: 6,
                 zoomControl: false, attributionControl: true,
                 minZoom: 2, maxZoom: mapMaxZoom(),
                 worldCopyJump: true, doubleClickZoom: false,
@@ -4173,7 +4181,7 @@ document.head.appendChild(s);})();</script>
                 if (ovPickIdx !== null && activeSection !== 'layers') ovStopPick(true);
                 if (activeSection !== 'layers') layersView = 'list';          // leaving the Layers tab closes the custom-service form
                 if (_renderSuspend) { _renderPending = true; return; } updateRailVisibility();
-                if (placesTab === 'selection' && !selectionIds().length) placesTab = 'places';       // nothing selected any more: the Selection tab goes away
+                if (placesTab === 'selection' && selectionIds().length < 2) placesTab = 'places';    // fewer than 2 selected: the Selection sub panel gives way to Places
                 updateSubrailChrome();
                 if (activeSection === 'places') renderPlacesSection();
                 else renderStaticSection(activeSection);
@@ -4196,7 +4204,7 @@ document.head.appendChild(s);})();</script>
                 const hdrArchiveBtn = document.getElementById('hdr-archive');
                 if (hdrArchiveBtn) {
                     const inArch = (activeSection === 'places' && placesTab === 'archive');
-                    hdrArchiveBtn.style.display = (activeSection === 'places') ? '' : 'none';
+                    hdrArchiveBtn.style.display = (activeSection === 'places' && placesTab !== 'selection') ? '' : 'none';      // the Selection sub panel has no archive button
                     hdrArchiveBtn.classList.toggle('active', inArch);
                     hdrArchiveBtn.setAttribute('aria-pressed', inArch ? 'true' : 'false');
                     const at = inArch ? 'Back to places' : 'View archive' + (archivedNodes.length ? ' (' + archivedNodes.length + ')' : '');
@@ -5149,6 +5157,11 @@ document.head.appendChild(s);})();</script>
             }
 
             function toggleMultiSelect(node) {
+                if (!multiSelection.size && selectedNodeId === node.id) {         // Ctrl-click on the one selected row: deselect it
+                    setSelectionIds([]); renderTree();
+                    try { refreshEditorForSelection(); } catch (e) {}
+                    return;
+                }
                 if (selectedNodeId && selectedNodeId !== node.id && !multiSelection.has(selectedNodeId)) {
                     if (findNode(selectedNodeId)) multiSelection.add(selectedNodeId);
                 }
@@ -5185,6 +5198,7 @@ document.head.appendChild(s);})();</script>
                 if (!FLAGS.hoverPreview) return;
                 if (node.type === 'folder' || node.type === 'kml') return;
                 hoverPreviewLeave(true);
+                if (window.Earth3D && Earth3D.setHover) Earth3D.setHover(node);     // in the 3D view the pin / line is highlighted there (the Leaflet layer below is hidden)
                 if (node.type === 'placemark' && node.meta.lat != null) {
                     _hoverPreviewLayer = L.circleMarker([node.meta.lat, node.meta.lng], { radius: 16, color: '#65a30d', weight: 3, fillColor: '#65a30d', fillOpacity: 0.2, interactive: false }).addTo(map);
                 } else if ((node.type === 'path' || node.type === 'measure') && node.meta.points) {
@@ -5196,6 +5210,7 @@ document.head.appendChild(s);})();</script>
                 }
             }
             function hoverPreviewLeave(keepLabel) {
+                if (window.Earth3D && Earth3D.setHover) Earth3D.setHover(null);
                 if (_hoverPreviewLayer) { map.removeLayer(_hoverPreviewLayer); _hoverPreviewLayer = null; }
                 if (keepLabel !== true && _labelHoverId) { _labelHoverId = null; labelAlwaysChanged(); }
             }
@@ -6609,6 +6624,7 @@ document.head.appendChild(s);})();</script>
                 { key: 'appearance',  label: 'Appearance',   icon: 'fa-palette',             sub: 'Choose how the app looks.' },
                 { key: 'editing',     label: 'Editing',      icon: 'fa-pen-to-square',       sub: 'Snapping and vertex handles while you draw or edit.' },
                 { key: 'display',     label: 'Map display',  icon: 'fa-map-pin',             sub: 'How placemarks and labels are drawn when there are a lot of them.' },
+                { key: '3d',          label: '3D view',      icon: 'fa-cube',                sub: 'Terrain, controls, buildings and your places in 3D.' },
                 { key: 'performance', label: 'Performance',  icon: 'fa-gauge-high',          sub: 'Options for very large datasets.' },
                 { key: 'saved',       label: 'Saved images', icon: 'fa-images',              sub: 'Icons and pictures you gave to markers. They are kept inside the markers themselves, in this browser, so this list only ever shows the ones a marker still uses.' },
                 { key: 'storage',     label: 'Storage',      icon: 'fa-database',            sub: 'How much of this browser\'s storage the app uses, and the map tile cache.' },
@@ -6908,6 +6924,8 @@ document.head.appendChild(s);})();</script>
                     }
                     if (eggsInstalled()) {                                        // at least one optional easter egg is installed
                         box.appendChild(settingsHeading('Easter eggs'));
+                        box.appendChild(eggKeyRow({ label: 'Easter egg settings hotkey', desc: 'Opens the Easter eggs list in the properties panel (Dino Tracker, Dogfight, Cars, Mythical Sea Creatures Map); pick an egg there to see its settings. Press it again to close. Click the box, then press the keys you want (Alt, Ctrl or Cmd plus another key). Esc cancels.',
+                            def: EGG_LIST_KEY_DEFAULT, get: eggListKey, set: (k) => { FLAGS.eggListKey = k; saveFlags(); }, other: eggStopKey, otherName: 'the Stop all Easter eggs hotkey', rerender: rerenderSettings }));
                         { const r = document.createElement('div'); r.className = 'static-item'; r.style.cursor = 'default';
                           r.innerHTML = '<div class="static-item-icon"><i class="fas fa-keyboard"></i></div><div class="static-item-body"><div class="static-item-label">Stop all Easter eggs hotkey</div><div class="static-item-desc">Click the box, then press the keys you want. It needs Alt, Ctrl or Cmd plus another key. Esc cancels. Some combinations are taken by the browser or Windows before the page sees them; those are refused with a reason.</div><div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn btn-secondary" type="button" data-r="cap" style="min-width:190px"></button><button class="btn btn-secondary" type="button" data-r="reset">Reset to default (' + eggKeyLabel(EGG_KEY_DEFAULT) + ')</button></div></div>';
                           const cap = r.querySelector('[data-r="cap"]'); cap.textContent = eggKeyLabel(eggStopKey());
@@ -6918,7 +6936,7 @@ document.head.appendChild(s);})();</script>
                               if (e.key === 'Escape') { endCapture(); return; }
                               const k = eggKeyNormal(eggKeyFromEvent(e));
                               if (!k) { showToast('Hold Alt, Ctrl or Cmd together with a letter, number or function key', 'fa-keyboard'); return; }
-                              const why = eggKeyReserved(k);
+                              const why = eggKeyReserved(k) || (eggKeyMatch({ code: k.code, altKey: k.alt, shiftKey: k.shift, ctrlKey: k.ctrl, metaKey: k.meta }, eggListKey()) ? 'is the Easter eggs list hotkey' : '');
                               if (why) { showToast(eggKeyLabel(k) + ' ' + why + '. Press another combination.', 'fa-triangle-exclamation'); return; }
                               FLAGS.eggStopKey = k; saveFlags(); endCapture(); showToast('Stop Easter eggs hotkey: ' + eggKeyLabel(k), 'fa-keyboard');
                           }
@@ -6943,6 +6961,9 @@ document.head.appendChild(s);})();</script>
                         box.appendChild(perfNumberRow('Cluster radius (px)', 'Markers closer than this on screen are grouped (default 60)', 'perfClusterRadius', 10, 200, async () => { await drawnItems.reconfigureCluster(); }));
                         box.appendChild(perfNumberRow('Stop clustering at zoom', 'At this zoom and closer every placemark is shown individually (default 16)', 'perfClusterOffZoom', 3, 19, async () => { await drawnItems.reconfigureCluster(); }));
                     }
+                } else if (group === '3d') {                                    // 3D view plug-in (earth3d/earth3d.js) draws its own settings
+                    if (window.Earth3D) window.Earth3D.renderPanel(box);
+                    else { const d = document.createElement('div'); d.className = 'static-item-desc'; d.style.padding = '4px 8px'; d.textContent = 'The 3D view files were not found (earth3d/earth3d.js).'; box.appendChild(d); }
                 } else if (group === 'performance') {
                     box.appendChild(perfToggleRow('Canvas rendering', 'Draw paths and polygons on one canvas instead of one SVG element each — much faster with thousands of segments. Reloads the page.', 'perfCanvas', async () => {
                         await persistTreeNow();
@@ -7245,7 +7266,7 @@ document.head.appendChild(s);})();</script>
                 });
                 document.getElementById('settings-pane-title').textContent = g.label;
                 document.getElementById('settings-pane-sub').textContent = g.sub;
-                settingsBox.innerHTML = '';
+                settingsBox.innerHTML = ''; settingsBox.classList.remove('e3d-panel');
                 buildSettingsGroup(g.key, settingsBox);
                 settingsPane.scrollTop = top;
                 updateStorageAlertUI();
@@ -12564,8 +12585,8 @@ document.head.appendChild(s);})();</script>
                 if (arr.length === 1) { multiSelection.clear(); selectedNodeId = arr[0]; }
                 else { multiSelection = set; selectedNodeId = arr[arr.length - 1]; }
                 lastSelectedId = arr[arr.length - 1];
-                if (arr.length >= 2) selTabArmed = true;
-                if (placesTab === 'archive') placesTab = 'places';
+                if (arr.length >= 2) showSelectionSubPanel();
+                else if (placesTab === 'archive') placesTab = 'places';
                 renderTree();
                 // Properties open exactly as they do for a click (one item) or a multi-selection (bulk editor) in the Places panel; the map is not moved
                 try {
@@ -12575,14 +12596,20 @@ document.head.appendChild(s);})();</script>
                 showToast(arr.length + ' selected' + (what ? ' ' + what : ''), 'fa-object-group');
                 return arr.length;
             }
+            // Several items picked on the map (lasso or Ctrl-click): the Places sidebar switches to its Selection sub panel (and opens if it was closed).
+            function showSelectionSubPanel() {
+                selTabArmed = true;
+                try { goSection('places')(); } catch (e) {}                // opens the sidebar on Places when it is closed or showing another section
+                placesTab = 'selection';
+            }
             // Ctrl-click on a map item: add it to the selection or take it out again. One item left = its Properties, several = the bulk editor, none = closed.
             function toggleMapSelection(node) {
                 if (!node || isFolderNode(node)) return;
                 let ids = selectionIds();
                 ids = ids.includes(node.id) ? ids.filter(x => x !== node.id) : ids.concat(node.id);
                 setSelectionIds(ids);
-                if (ids.length >= 2) selTabArmed = true;
-                if (placesTab === 'archive') placesTab = 'places';
+                if (ids.length >= 2) showSelectionSubPanel();
+                else if (placesTab === 'archive') placesTab = 'places';
                 try { map.closePopup(); } catch (e) {}
                 renderTree();
                 try {
@@ -13321,8 +13348,8 @@ document.head.appendChild(s);})();</script>
             const mapAreaEl = document.querySelector('.map-area');
             function syncInspectorClass() {
                 const open = editorPanel.classList.contains('open');
-                const eggP = document.getElementById('egg-panel'), skyP = document.getElementById('sky-panel');   // EGG-HOOK dock: the optional Dino Tracker (#egg-panel) and Dogfight (#sky-panel) panels share this slot (null if the egg is absent)
-                mapAreaEl.classList.toggle('inspector-open', open || !!(eggP && eggP.classList.contains('open')) || !!(skyP && skyP.classList.contains('open')));
+                const eggOpen = !!mapAreaEl.querySelector('.editor-panel.egg-slot.open, #egg-panel.open, #sky-panel.open');   // EGG-HOOK dock: every easter egg panel (Dino #egg-panel, Dogfight #sky-panel, and the .egg-slot ones: Cars, Mythical sea creatures map, the Easter eggs list) shares the properties slot
+                mapAreaEl.classList.toggle('inspector-open', open || eggOpen);
                 const b = document.getElementById('btn-inspector');
                 if (b) b.setAttribute('aria-pressed', open ? 'true' : 'false');
             }
@@ -13368,19 +13395,47 @@ document.head.appendChild(s);})();</script>
                 map, mapAreaEl, editorPanel, closeEditorPanel, showToast,
                 getElevation: (lat, lng) => getElevation(lat, lng),   // metres, or null when no terrain is loaded
                 syncDock: syncInspectorClass,                          // call after opening/closing the egg panel
-                overlayPanelIds: ['photo-panel', 'profile-panel', 'editor-panel'],  // element ids of panels that can COVER part of #map (add new overlay panels here)
+                overlayPanelIds: ['photo-panel', 'profile-panel', 'editor-panel', 'car-panel', 'race-panel', 'sc-panel', 'eggs-panel'],  // element ids of panels that can COVER part of #map (add new overlay panels here)
                 // optional members for the car egg (EGG-HOOK route): other eggs ignore them
                 onRouteChange: (cb) => { if (typeof cb === 'function') eggRouteListeners.push(cb); },   // cb({ id, name, source: 'osrm'|'estimate', status, path:[[lat,lng]] }) on every route create / change
                 getRoute: eggRouteInfo,                                                                  // id -> { id, name, source, path, visible } or null (deleted)
                 lookupRoad: eggLookupRoad,                                                               // ([lat,lng], [lat,lng]) -> Promise<[[lat,lng]] | null>, never saved
+                // optional members for the 3D view (earth3d/): the loaded HGT tiles, the active base map's tile template, a way to open a side tab
+                getTerrainStore: () => terrainStore,
+                getBaseTiles: () => { let k = currentProviderKey, p = PROVIDERS[k]; if (!p || !p.url || p.wms || p.esri) { k = 'satellite'; p = PROVIDERS[k]; } return p ? { key: k, name: p.name, url: p.url, subdomains: p.subdomains || null, maxNativeZoom: p.maxNativeZoom || p.maxZoom || 19, headers: p.headers || null, attribution: p.attribution || '' } : null; },
+                // the visible places, for the 3D view: placemarks / sites as points, paths and polygons as point lists (hidden items and hidden folders left out)
+                getPlaces: () => {
+                    const out = [];
+                    (function walk(list) {
+                        for (const n of (list || [])) {
+                            if (!n || n.visible === false) continue;
+                            if (isFolderNode(n)) { walk(n.children); continue; }
+                            const m = n.meta || {}, lbl = n.labelVisible !== false;
+                            if ((n.type === 'placemark' || n.type === 'los') && m.lat != null) out.push({ id: n.id, type: n.type, name: n.name || '', color: m.color || (n.type === 'los' ? '#ea580c' : '#4d7c0f'), icon: m.icon || '', lbl, lat: m.lat, lng: m.lng, layer: n.layer || null });
+                            else if ((n.type === 'path' || n.type === 'measure' || n.type === 'polygon' || n.type === 'measure-area') && m.points && m.points.length > 1) out.push({ id: n.id, type: n.type, name: n.name || '', color: m.color || '#4d7c0f', lbl, pts: m.points, w: m.lineThickness || (n.type === 'polygon' || n.type === 'measure-area' ? 2 : 3), closed: n.type === 'polygon' || n.type === 'measure-area', layer: n.layer || null });
+                        }
+                    })(treeNodes);
+                    return out;
+                },
+                // detail inset plug-in (detail-inset/): details are polygon items flagged meta.detail
+                getDetails: () => { const out = []; (function walk(list) { for (const n of (list || [])) { if (!n || n.visible === false) continue; if (isFolderNode(n)) { walk(n.children); continue; } if (n.type === 'polygon' && n.meta && n.meta.detail && n.meta.points) out.push(n); } })(treeNodes); return out; },
+                createDetail: (latlngs, name) => {
+                    const color = '#c92525', poly = L.polygon(latlngs, { color, weight: 3, opacity: 0, fillOpacity: 0, interactive: false }); drawnItems.addLayer(poly);
+                    const n = createNode({ type: 'polygon', name, layer: poly, labelVisible: false, meta: { points: latlngs.map(p => [p.lat, p.lng]), color, desc: '', lineThickness: 3, detail: {} } });
+                    bindLayerFocus(n, poly); attachLayerDrag(n, poly); addCreatedNode(n); persistTree(); return n;
+                },
+                persist: () => persistTree(),
+                openSection: (key) => { if (key === '3d') { openSettingsOverlay('3d'); return; } const b = document.querySelector('.rail-btn[data-subrail="' + key + '"]'); if (b) b.click(); },
                 isWater: (lat, lng) => { try { return window.AEWater ? window.AEWater.isWater(lat, lng) : null; } catch (e) { return null; } }   // true water | false land | null unknown (no water-data/ plug-in, or no tile there)
             };
             (function loadDinoTracker() {
                 if (/[?&]egg=0\b/.test(location.search)) return;
                 let missing = null;
                 ['dino-sprites.js', 'dino-egg.js', 'dino-ae-ui.js'].forEach((f) => {
-                    const s = document.createElement('script'); s.src = 'dino-egg/' + f; s.async = false;
-                    s.onerror = () => { if (!missing) { missing = f; console.info('Dino Tracker not loaded: dino-egg/' + f + ' was not found. Andrew\'s Earth runs normally without the easter egg.'); } };
+                    const src = document.querySelector('script[data-embedded="' + f + '"]');
+                    const s = document.createElement('script');
+                    if (src) s.textContent = src.textContent;   // single-file build: run the embedded copy, in order
+                    else { s.src = 'dino-egg/' + f; s.async = false; s.onerror = () => { missing = missing || f; }; }   // project folder: load the file next to index.html, in order
                     document.head.appendChild(s);
                 });
                 document.addEventListener('keydown', (e) => {
@@ -13392,8 +13447,10 @@ document.head.appendChild(s);})();</script>
                 if (/[?&]egg=0\b/.test(location.search)) return;
                 let missing = false;
                 ['sky-egg.js'].forEach((f) => {
-                    const s = document.createElement('script'); s.src = 'sky-egg/' + f; s.async = false;
-                    s.onerror = () => { missing = true; console.info('Dogfight not loaded: sky-egg/' + f + ' was not found. Andrew\'s Earth runs normally without the easter egg.'); };
+                    const src = document.querySelector('script[data-embedded="' + f + '"]');
+                    const s = document.createElement('script');
+                    if (src) s.textContent = src.textContent;   // single-file build: run the embedded copy, in order
+                    else { s.src = 'sky-egg/' + f; s.async = false; s.onerror = () => { missing = missing || f; }; }   // project folder: load the file next to index.html, in order
                     document.head.appendChild(s);
                 });
                 document.addEventListener('keydown', (e) => {
@@ -13405,28 +13462,67 @@ document.head.appendChild(s);})();</script>
                 if (/[?&]egg=0\b/.test(location.search)) return;
                 let missing = null;
                 ['car-sprites.js', 'car-egg.js'].forEach((f) => {
-                    const s = document.createElement('script'); s.src = 'car-egg/' + f; s.async = false;
-                    s.onerror = () => { if (!missing) { missing = f; console.info('Cars not loaded: car-egg/' + f + ' was not found. Andrew\'s Earth runs normally without the easter egg.'); } };
+                    const src = document.querySelector('script[data-embedded="' + f + '"]');
+                    const s = document.createElement('script');
+                    if (src) s.textContent = src.textContent;   // single-file build: run the embedded copy, in order
+                    else { s.src = 'car-egg/' + f; s.async = false; s.onerror = () => { missing = missing || f; }; }   // project folder: load the file next to index.html, in order
                     document.head.appendChild(s);
                 });
                 document.addEventListener('keydown', (e) => {
                     if (missing && !window.CarEgg && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') { e.preventDefault(); showToast('Car files not found (car-egg/)', 'fa-car'); }
                 });
             })();
+            // Fifth optional plug-in: the Mythical sea creatures map (./sea-creatures-egg/sea-creatures-egg.js), an always-on old-map frame over the map (not interactive). Same host object; silently skipped if the file is missing.
+            (function loadSeaCreaturesMap() {
+                if (/[?&](sc|egg)=0\b/.test(location.search)) return;
+                const src = document.querySelector('script[data-embedded="sea-creatures-egg.js"]');
+                const s = document.createElement('script');
+                if (src) s.textContent = src.textContent; else s.src = 'sea-creatures-egg/sea-creatures-egg.js';   // single-file build: the embedded copy; otherwise the file next to index.html
+                document.head.appendChild(s);
+            })();
+            // Track Day race egg (./trackday-egg/trackday-egg.js, ONE file, never embedded in the single-file build). Races cars on race tracks read from the .osm.pbf, in 2D and 3D.
+            // EGG-HOOK:BEGIN loader (loadTrackDay). The file next to index.html is loaded if it exists; silently skipped if it is missing.
+            (function loadTrackDay() {
+                if (/[?&](egg|race)=0\b/.test(location.search)) return;
+                let missing = false;
+                const s = document.createElement('script'); s.src = 'trackday-egg/trackday-egg.js'; s.onerror = () => { missing = true; };
+                document.head.appendChild(s);
+                document.addEventListener('keydown', (e) => {
+                    if (missing && !window.TrackDayEgg && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyR') { e.preventDefault(); showToast('Track Day race file not found (trackday-egg/trackday-egg.js)', 'fa-flag-checkered'); }
+                });
+            })();
+            // EGG-HOOK:END loader (loadTrackDay)
             // Water data (./water-data/): not an egg but the same kind of optional plug-in. Fetches OpenFreeMap tiles once, in the background, and keeps them in IndexedDB.
             function applyWaterFlag() { try { if (window.AEWater) window.AEWater.show(!!FLAGS.showWater); } catch (e) {} }
             (function loadWater() {
                 if (/[?&]egg=0\b/.test(location.search)) return;
                 ['water-data.js'].forEach((f) => {
-                    const s = document.createElement('script'); s.src = 'water-data/' + f; s.async = false;
-                    s.onload = applyWaterFlag;
-                    s.onerror = () => console.info('Water data not loaded: water-data/' + f + ' was not found. Andrew\'s Earth runs normally without it.');
-                    document.head.appendChild(s);
+                    const src = document.querySelector('script[data-embedded="' + f + '"]');
+                    const s = document.createElement('script');
+                    if (src) s.textContent = src.textContent;   // single-file build: run the embedded copy, in order
+                    else { s.src = 'water-data/' + f; s.async = false; s.onload = applyWaterFlag; }   // project folder: load the file next to index.html, in order
+                    document.head.appendChild(s); applyWaterFlag();
                 });
+            })();
+            // 3D view (./earth3d/earth3d.js): optional plug-in. Same host object; silently skipped if the file is missing.
+            (function loadEarth3D() {
+                if (/[?&]e3d=0\b/.test(location.search)) return;
+                const src = document.querySelector('script[data-embedded="earth3d.js"]');
+                const s = document.createElement('script');
+                if (src) s.textContent = src.textContent; else s.src = 'earth3d/earth3d.js';   // single-file build: the embedded copy; otherwise the file next to index.html
+                document.head.appendChild(s);
+            })();
+            // Detail inset (./detail-inset/detail-inset.js): optional plug-in, same pattern.
+            (function loadDetailInset() {
+                if (/[?&]detail=0\b/.test(location.search)) return;
+                const src = document.querySelector('script[data-embedded="detail-inset.js"]');
+                const s = document.createElement('script');
+                if (src) s.textContent = src.textContent; else s.src = 'detail-inset/detail-inset.js';
+                document.head.appendChild(s);
             })();
             // Stop every running easter egg (dinosaurs, dogfight, cars). Each one plays its death animation first (carcasses, planes going down, a crash) and then disappears;
             // one with no death animation just disappears. The hotkey is settable in Settings > Map display > Easter eggs (default Alt+Shift+A) and there is a button next to it.
-            function eggsInstalled() { return !!(window.DinoTracker || window.SkyDogfight || window.CarEgg); }
+            function eggsInstalled() { return !!(window.DinoTracker || window.SkyDogfight || window.CarEgg || window.TrackDayEgg); }
             /* EGGQUIP-PURE:START */
             // The remark shown when the eggs are stopped. Each line may name an egg ('dino', 'dogfight', 'cars'); it is only used when that egg was stopped.
             // A shuffle without repeats: every eligible line is shown once before any comes round again, and never the same line twice in a row.
@@ -13437,9 +13533,12 @@ document.head.appendChild(s);})();</script>
                 { t: "Fun police, you're free to go. Nothing to see here." },
                 { t: 'Somewhere, a tiny dinosaur is judging you.', e: 'dino' }, { t: "Even the dinosaurs thought you'd be more fun than this.", e: 'dino' },
                 { t: 'Somewhere, a Spitfire pilot just lost the will to live.', e: 'dogfight' }, { t: 'You grounded the Spitfires. Europe will have to liberate itself.', e: 'dogfight' },
-                { t: "Stopped the dogfight, did you? Europe's fate is on your conscience.", e: 'dogfight' }, { t: 'The Luftwaffe thanks you for your cooperation.', e: 'dogfight' }
+                { t: "Stopped the dogfight, did you? Europe's fate is on your conscience.", e: 'dogfight' }, { t: 'The Luftwaffe thanks you for your cooperation.', e: 'dogfight' },
+                { t: 'The chequered flag drops on your fun.', e: 'race' }, { t: 'The cars were only just getting warmed up.', e: 'race' }
             ];
-            const EGG_QUIP_NONE = 'You cannot kill fun if no one is having any';
+            const EGG_QUIP_NONE = 'You cannot the kill fun if no one is having any';
+            const EGG_QUIP_TWICE = 'Jeez! you cannot kill them twice, let them have their final moments in peace!';
+            const EGG_TOAST_MS = 6000;       // the stop remarks stay up longer than a normal toast (2.4 s)
             function eggQuipPick(stopped, state, rnd, lines) {
                 lines = lines || EGG_QUIPS; stopped = stopped || []; rnd = rnd || Math.random;
                 const ok = lines.filter(q => !q.e || stopped.indexOf(q.e) >= 0).map(q => q.t);
@@ -13454,11 +13553,20 @@ document.head.appendChild(s);})();</script>
             /* EGGQUIP-PURE:END */
             const _eggQuipState = { seen: [], last: '' };
             function eggStopAll() {
-                const stopped = [];
-                try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) { if (!(typeof DinoEgg.dieAll === 'function' && DinoEgg.dieAll())) DinoEgg.clear(); stopped.push('dino'); } } catch (e) {}
-                try { if (window.SkyDogfight && window.SkyDogfight.isRunning()) { if (typeof window.SkyDogfight.die === 'function') window.SkyDogfight.die(); else window.SkyDogfight.stop(); stopped.push('dogfight'); } } catch (e) {}
-                try { if (window.CarEgg) { const f = window.CarEgg.die || window.CarEgg.stop; if (f && f()) stopped.push('cars'); } } catch (e) {}
-                showToast(stopped.length ? eggQuipPick(stopped, _eggQuipState) : EGG_QUIP_NONE, 'fa-hand');
+                const stopped = [], dying = [];       // stopped now / already in their death animation
+                try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) {
+                    if (typeof DinoEgg.isDying === 'function' && DinoEgg.isDying()) dying.push('dino');
+                    else { if (!(typeof DinoEgg.dieAll === 'function' && DinoEgg.dieAll())) DinoEgg.clear(); stopped.push('dino'); } } } catch (e) {}
+                try { if (window.SkyDogfight && window.SkyDogfight.isRunning()) {
+                    if (typeof window.SkyDogfight.isDying === 'function' && window.SkyDogfight.isDying()) dying.push('dogfight');
+                    else { if (typeof window.SkyDogfight.die === 'function') window.SkyDogfight.die(); else window.SkyDogfight.stop(); stopped.push('dogfight'); } } } catch (e) {}
+                try { if (window.CarEgg) {
+                    if (typeof window.CarEgg.isDying === 'function' && window.CarEgg.isDying()) dying.push('cars');
+                    else { const f = window.CarEgg.die || window.CarEgg.stop; if (f && f()) stopped.push('cars'); } } } catch (e) {}
+                try { if (window.TrackDayEgg && window.TrackDayEgg.isRunning()) { if (window.TrackDayEgg.stop()) stopped.push('race'); } } catch (e) {}
+                if (stopped.length) showToast(eggQuipPick(stopped, _eggQuipState), 'fa-hand', { duration: EGG_TOAST_MS });
+                else if (dying.length) showToast(EGG_QUIP_TWICE, 'fa-skull', { duration: EGG_TOAST_MS });     // pressed again while they are dying: no second kill
+                else showToast(EGG_QUIP_NONE, 'fa-hand', { duration: EGG_TOAST_MS });
             }
             // --- the hotkey (pure helpers; matched on the physical key, so it works on any keyboard layout) ---
             const EGG_KEY_DEFAULT = { code: 'KeyA', alt: true, shift: true, ctrl: false, meta: false };
@@ -13484,7 +13592,7 @@ document.head.appendChild(s);})();</script>
                     'A:ArrowLeft': 'goes back', 'A:ArrowRight': 'goes forward', 'A:F4': 'closes the window', 'C:F4': 'closes the tab', 'A:Home': 'goes to the home page',
                     'SM:KeyS': 'is taken by Windows for the Snipping Tool', 'SM:KeyC': 'is taken by Windows', 'M:KeyL': 'locks the computer', 'M:KeyD': 'shows the desktop', 'M:KeyE': 'opens File Explorer',
                     'C:KeyK': 'is the command palette in this app', 'C:KeyA': 'is Select all in this app', 'C:KeyZ': 'is Undo in this app', 'C:KeyY': 'is Redo in this app', 'CS:KeyZ': 'is Redo in this app', 'C:KeyC': 'copies', 'C:KeyV': 'pastes', 'C:KeyX': 'cuts',
-                    'AS:KeyD': 'is the Dino Tracker hotkey', 'AS:KeyP': 'is the Dogfight hotkey', 'AS:KeyC': 'is the Cars hotkey'
+                    'AS:KeyD': 'is the Dino Tracker hotkey', 'AS:KeyP': 'is the Dogfight hotkey', 'AS:KeyC': 'is the Cars hotkey', 'AS:KeyR': 'is the Track Day race hotkey', 'AS:KeyE': 'is the Easter eggs list hotkey'
                 };
                 return R[key] || '';
             }
@@ -13493,6 +13601,101 @@ document.head.appendChild(s);})();</script>
                 if (e.repeat || e.defaultPrevented || window._eggKeyCapture) return;
                 if (eggKeyMatch(e, eggStopKey()) && eggsInstalled()) { e.preventDefault(); eggStopAll(); }
             });
+            // EGG-HOOK hub: the Easter eggs list (#eggs-panel) in the properties slot and its ONE hotkey (default Alt+Shift+E, settable in Settings > Map display > Easter eggs).
+            // Each row opens that egg's own settings panel in the same slot (Dino #egg-panel, Dogfight #sky-panel, Cars #car-panel, Track Day race #race-panel, Mythical Sea Creatures Map #sc-panel); every egg panel gets a
+            // back button to the list. Only one of the properties panel, the list and an egg panel is open at a time. To add an egg: add a row to EGG_REG and its panel id to EGG_PANEL_IDS.
+            const EGG_LIST_KEY_DEFAULT = { code: 'KeyE', alt: true, shift: true, ctrl: false, meta: false };
+            function eggListKey() { return eggKeyNormal(FLAGS.eggListKey) || EGG_LIST_KEY_DEFAULT; }
+            const EGG_REG = [
+                { key: 'dino', name: 'Dino Tracker', icon: 'fa-dragon', hot: 'Alt+Shift+D', blurb: 'Dinosaurs walk across the map when you zoom in and hold still', panel: 'egg-panel', api: () => window.DinoTracker },
+                { key: 'sky', name: 'Dogfight', icon: 'fa-plane', hot: 'Alt+Shift+P', blurb: 'Two aircraft fight over the map', panel: 'sky-panel', api: () => window.SkyDogfight },
+                { key: 'car', name: 'Cars', icon: 'fa-car', hot: 'Alt+Shift+C', blurb: 'A ute drives a route you have just made', panel: 'car-panel', api: () => window.CarEgg },
+                { key: 'race', name: 'Track Day race', icon: 'fa-flag-checkered', hot: 'Alt+Shift+R', blurb: 'Cars race on race tracks from your .osm.pbf when you zoom in (2D and 3D)', panel: 'race-panel', api: () => window.TrackDayEgg },
+                { key: 'sc', name: 'Mythical Sea Creatures Map', icon: 'fa-map', hot: '', blurb: 'Old-map border, paper, cherubs and mythical sea creatures round Tasmania (always on)', panel: 'sc-panel', api: () => window.SeaCreaturesMap }
+            ];
+            const eggHub = (function () {
+                const css = document.createElement('style'); css.id = 'eggs-hub-css';
+                css.textContent = '.editor-panel.eggs-panel{z-index:1601;transition:transform .3s cubic-bezier(.4,0,.2,1),visibility 0s linear .3s;visibility:hidden}.editor-panel.eggs-panel.open{visibility:visible;transition:transform .3s cubic-bezier(.4,0,.2,1),visibility 0s}'
+                    + '.eggs-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;margin-bottom:6px;border-radius:9px;background:var(--surface);border:1px solid var(--border);cursor:pointer;font-family:inherit;color:var(--text)}'
+                    + '.eggs-row:hover{border-color:var(--border-hi);background:var(--surface-soft)}.eggs-row .ico{width:34px;height:34px;flex:0 0 34px;display:flex;align-items:center;justify-content:center;background:var(--surface-2);border-radius:7px;color:var(--accent)}'
+                    + '.eggs-row .meta{flex:1;min-width:0}.eggs-row .meta b{display:block;font-size:.82rem;font-weight:600}.eggs-row .meta small{display:block;font-size:.66rem;color:var(--text-3);margin-top:1px}'
+                    + '.eggs-row .hot{font-family:"IBM Plex Mono",monospace;font-size:.58rem;color:var(--text-3);white-space:nowrap}.eggs-row .go{color:var(--text-3);font-size:.7rem}.eggs-back{margin-right:-4px}';
+                document.head.appendChild(css);
+                const panel = document.createElement('div'); panel.className = 'editor-panel egg-slot eggs-panel'; panel.id = 'eggs-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Easter eggs');
+                panel.innerHTML = '<div class="editor-panel-header"><div class="editor-panel-title">Easter eggs<small>Pick one to see its settings</small></div><button class="editor-panel-close" id="eggs-close" type="button" title="Close" aria-label="Close Easter eggs"><i class="fas fa-times"></i></button></div>'
+                    + '<div class="editor-panel-body"><div class="editor-hint" id="eggs-hint" style="margin-bottom:10px"></div><div id="eggs-list"></div></div>'
+                    + '<div class="editor-panel-footer"><button class="btn btn-secondary" id="eggs-stop" type="button"><i class="fas fa-hand"></i> Stop running eggs</button></div>';
+                mapAreaEl.appendChild(panel);
+                const $h = (id) => panel.querySelector('#' + id);
+                const isOpenE = (e) => { const a = e.api(); try { return !!(a && a.isOpen && a.isOpen()); } catch (_) { return false; } };
+                const listOpen = () => panel.classList.contains('open');
+                const anyOpen = () => listOpen() || EGG_REG.some((e) => e.api() && isOpenE(e));
+                function closeEggs(except) { EGG_REG.forEach((e) => { if (e !== except && e.api() && isOpenE(e)) { try { e.api().close(); } catch (_) {} } }); }
+                function render() {
+                    const list = $h('eggs-list'); list.innerHTML = '';
+                    EGG_REG.forEach((e) => {
+                        if (!e.api()) return;
+                        const b = document.createElement('button'); b.type = 'button'; b.className = 'eggs-row'; b.dataset.egg = e.key;
+                        b.innerHTML = '<span class="ico"><i class="fas ' + e.icon + '"></i></span><span class="meta"><b>' + e.name + '</b><small>' + e.blurb + '</small></span>' + (e.hot ? '<span class="hot">' + e.hot + '</span>' : '') + '<i class="fas fa-chevron-right go"></i>';
+                        b.addEventListener('click', () => openOne(e.key)); list.appendChild(b);
+                    });
+                    if (!list.children.length) list.innerHTML = '<div class="editor-hint">No easter eggs are installed.</div>';
+                    $h('eggs-hint').textContent = eggKeyLabel(eggListKey()) + ' opens and closes this list.';
+                    $h('eggs-stop').style.display = eggsInstalled() ? '' : 'none';
+                }
+                function showList() { if (editorPanel.classList.contains('open')) closeEditorPanel(); closeEggs(null); render(); panel.classList.add('open'); mapAreaEl.scrollLeft = 0; syncInspectorClass(); }
+                function closeAll() { closeEggs(null); panel.classList.remove('open'); syncInspectorClass(); }
+                function openOne(key) { const e = EGG_REG.find((x) => x.key === key); if (!e || !e.api()) return; panel.classList.remove('open'); closeEggs(e); try { e.api().open(); } catch (_) {} syncInspectorClass(); }
+                const toggle = () => { anyOpen() ? closeAll() : showList(); };
+                const watched = new WeakSet();
+                function attach() {
+                    EGG_REG.forEach((e) => {
+                        const p = document.getElementById(e.panel); if (!p || watched.has(p)) return; watched.add(p);
+                        const hd = p.querySelector('.editor-panel-header');
+                        if (hd && !hd.querySelector('.eggs-back')) {
+                            const b = document.createElement('button'); b.type = 'button'; b.className = 'editor-panel-close eggs-back'; b.title = 'Back to the Easter eggs list'; b.setAttribute('aria-label', 'Back to the Easter eggs list'); b.innerHTML = '<i class="fas fa-chevron-left"></i>';
+                            b.addEventListener('click', showList); hd.insertBefore(b, hd.firstChild);
+                        }
+                        new MutationObserver(() => { if (p.classList.contains('open')) { if (editorPanel.classList.contains('open')) closeEditorPanel(); panel.classList.remove('open'); closeEggs(e); syncInspectorClass(); } }).observe(p, { attributes: true, attributeFilter: ['class'] });
+                    });
+                }
+                new MutationObserver(() => { if (editorPanel.classList.contains('open')) { closeEggs(null); panel.classList.remove('open'); syncInspectorClass(); } }).observe(editorPanel, { attributes: true, attributeFilter: ['class'] });
+                new MutationObserver(attach).observe(mapAreaEl, { childList: true });
+                attach(); setTimeout(attach, 1500); setTimeout(attach, 4000);
+                $h('eggs-close').addEventListener('click', closeAll);
+                $h('eggs-stop').addEventListener('click', () => eggStopAll());
+                document.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape' && listOpen() && !(e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]'))) closeAll();
+                });
+                return { toggle, show: showList, close: closeAll, open: openOne, isOpen: anyOpen, panel };
+            })();
+            window.EggHub = eggHub;
+            document.addEventListener('keydown', (e) => {
+                if (e.repeat || e.defaultPrevented || window._eggKeyCapture) return;
+                if (eggKeyMatch(e, eggListKey()) && EGG_REG.some((x) => x.api())) { e.preventDefault(); eggHub.toggle(); }
+            });
+            // a hotkey row for Settings > Map display > Easter eggs (same capture behaviour as the "Stop all Easter eggs hotkey" row)
+            function eggKeyRow(o) {   // o: { label, desc, def, get, set(k), other(), otherName, rerender }
+                const r = document.createElement('div'); r.className = 'static-item'; r.style.cursor = 'default';
+                r.innerHTML = '<div class="static-item-icon"><i class="fas fa-keyboard"></i></div><div class="static-item-body"><div class="static-item-label">' + o.label + '</div><div class="static-item-desc">' + o.desc + '</div><div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn btn-secondary" type="button" data-r="cap" style="min-width:190px"></button><button class="btn btn-secondary" type="button" data-r="reset">Reset to default (' + eggKeyLabel(o.def) + ')</button></div></div>';
+                const cap = r.querySelector('[data-r="cap"]'); cap.textContent = eggKeyLabel(o.get());
+                const same = (a, b) => a.code === b.code && !!a.alt === !!b.alt && !!a.shift === !!b.shift && !!a.ctrl === !!b.ctrl && !!a.meta === !!b.meta;
+                const endCapture = () => { window._eggKeyCapture = false; window.removeEventListener('keydown', onKey, true); cap.classList.remove('active'); cap.textContent = eggKeyLabel(o.get()); };
+                function onKey(e) {
+                    e.preventDefault(); e.stopPropagation();
+                    if (/^(Control|Shift|Alt|Meta|OS)(Left|Right)$/.test(e.code) || e.key === 'Dead') return;
+                    if (e.key === 'Escape') { endCapture(); return; }
+                    const k = eggKeyNormal(eggKeyFromEvent(e));
+                    if (!k) { showToast('Hold Alt, Ctrl or Cmd together with a letter, number or function key', 'fa-keyboard'); return; }
+                    const why = same(k, o.other()) ? 'is ' + o.otherName : (same(k, o.def) ? '' : eggKeyReserved(k));
+                    if (why) { showToast(eggKeyLabel(k) + ' ' + why + '. Press another combination.', 'fa-triangle-exclamation'); return; }
+                    o.set(k); endCapture(); showToast(o.label + ': ' + eggKeyLabel(k), 'fa-keyboard');
+                }
+                cap.addEventListener('click', () => { if (window._eggKeyCapture) { endCapture(); return; } window._eggKeyCapture = true; cap.classList.add('active'); cap.textContent = 'Press the keys…'; window.addEventListener('keydown', onKey, true); });
+                cap.addEventListener('blur', () => { if (window._eggKeyCapture) endCapture(); });
+                r.querySelector('[data-r="reset"]').addEventListener('click', () => { if (window._eggKeyCapture) endCapture(); o.set(Object.assign({}, o.def)); showToast(o.label + ': ' + eggKeyLabel(o.def), 'fa-keyboard'); if (o.rerender) o.rerender(); });
+                return r;
+            }
             // EGG-HOOK:END loader
 
             // ==================== INLINE RENAME ====================
@@ -13702,17 +13905,19 @@ document.head.appendChild(s);})();</script>
                 return withBusy('Importing…', () => _importDroppedFilesCore(files));
             }
             async function _importDroppedFilesCore(files) {
-                const hgt = [], bad = [];
+                const hgt = [], bad = [], osmFiles = [];
                 let imported = 0;
                 for (const f of files) {
                     const ext = (f.name.split('.').pop() || '').toLowerCase();
                     try {
                         if (ext === 'hgt') hgt.push(f);
+                        else if (ext === 'pbf' && window.Earth3D) osmFiles.push(f);       // OpenStreetMap extract: 3D buildings
                         else if (ioFormatByExt(ext)) { await importFileAs(f, { direct: false, targetFolderId: currentFolderId }); imported++; }
                         else bad.push(f.name);
                     } catch (err) { showToast('Could not import ' + f.name, 'fa-times', { error: true, detail: err }); }
                 }
                 if (hgt.length) await loadHgtFiles(hgt);
+                if (osmFiles.length) await window.Earth3D.loadOsmFiles(osmFiles);
                 if (imported) await persistTreeNow();
                 if (bad.length) showToast('Unsupported file: ' + bad.slice(0, 2).join(', ') + (bad.length > 2 ? '…' : ''), 'fa-exclamation-circle');
             }
@@ -13761,9 +13966,13 @@ document.head.appendChild(s);})();</script>
                     { title: 'Centre on Tasmania', icon: 'fa-map', run: () => { map.flyTo([-42.0, 146.6], 7, { duration: 1.2 }); } },
                     { title: 'Zoom to all places', icon: 'fa-expand', run: () => fitToPlacesExtent() },
                     { title: 'Toggle properties panel', icon: 'fa-table-columns', run: () => toggleInspector() },
+                    ...(window.Earth3D ? [{ title: '3D view: switch 3D / 2D', icon: 'fa-cube', run: () => window.Earth3D.toggle() }, { title: '3D view: options and buildings', icon: 'fa-city', run: () => AE_EGG_HOST.openSection('3d') }] : []),
                     ...(window.DinoTracker ? [{ title: 'Dino Tracker (easter egg, Alt+Shift+D)', icon: 'fa-dragon', run: () => window.DinoTracker.toggle() }] : []),   // EGG-HOOK palette
                     ...(window.SkyDogfight ? [{ title: 'Dogfight (easter egg, Alt+Shift+P)', icon: 'fa-plane', run: () => window.SkyDogfight.toggle() }] : []),
                     ...(window.CarEgg ? [{ title: 'Cars (easter egg, Alt+Shift+C)', icon: 'fa-car', run: () => window.CarEgg.toggle() }] : []),
+                    ...(window.TrackDayEgg ? [{ title: 'Track Day race (easter egg, Alt+Shift+R)', icon: 'fa-flag-checkered', run: () => window.TrackDayEgg.toggle() }] : []),
+                    ...(EGG_REG.some((x) => x.api()) ? [{ title: 'Easter egg settings (' + eggKeyLabel(eggListKey()) + ')', icon: 'fa-egg', run: () => eggHub.toggle() }] : []),
+                    ...(window.SeaCreaturesMap ? [{ title: 'Mythical sea creatures map (easter egg settings)', icon: 'fa-map', run: () => eggHub.open('sc') }] : []),
                     ...(eggsInstalled() ? [{ title: 'Stop all easter eggs (' + eggKeyLabel(eggStopKey()) + ')', icon: 'fa-hand', run: () => eggStopAll() }] : []),
                     { title: 'Import photos…', icon: 'fa-images', run: () => openPhotoImportDialog() },
                     { title: 'Show / hide minimap', icon: 'fa-map', run: () => setMinimap(!FLAGS.minimap) },
@@ -14497,8 +14706,70 @@ document.head.appendChild(s);})();</script>
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-            const APP_VERSION = "1.10.0";
+                        const APP_VERSION = "1.17.0";
             const CHANGELOG = [
+                { v: "1.17.0", date: "2026-12-06", changes: [
+                    { t: "added", text: "Easter egg: cars race on race tracks from your .osm.pbf when you zoom in", why: "Works in 2D and 3D, one race at a time; settings in the Easter eggs list or Alt+Shift+R" },
+                    { t: "added", text: "Race egg settings: laps, crashes, asphalt, walls and start zoom" },
+                    { t: "changed", text: "Loading an .osm.pbf also finds its race tracks for the race egg" }
+                ]},
+                { v: "1.16.2", date: "2026-12-06", changes: [
+                    { t: "fixed", text: "Mythical Sea Creatures Map: Fill the paper beyond the imagery no longer paints a solid ocean-colour sheet over the map tiles; the basemap shows through inside the imagery area and the fill only covers the paper beyond it", why: "The solid sheet was laid over the whole paper area" },
+                    { t: "changed", text: "The optional assets file is looked for as tasmania-map-assets.js first, then sea-creatures-map-assets.js, so the browser console no longer reports a missing file when only the first name exists" }
+                ]},
+                { v: "1.16.1", date: "2026-12-06", changes: [
+                    { t: "changed", text: "The map controls (2D/3D button, compass, view cube or sticks, zoom) are centred on one line with no padding, and sit close to the right edge", why: "Restored: 1.16.0 had the older padded layout" },
+                    { t: "fixed", text: "The arrows on the Orbit and Fly sticks (and the other 3D controls) can no longer be selected as text" }
+                ]},
+                { v: "1.16.0", date: "2026-12-06", changes: [
+                    { t: "added", text: "Mythical sea creatures map easter egg: an old-map look over the live map - a ruled border round Tasmania, a sheet of paper with a torn, frayed, deckled or burnt edge on a leather surface, corner cherubs and mythical sea creatures in the ocean. It is on when the app loads and while you are zoomed out, and switches itself off when you zoom in", why: "The images are not interactive. The border style, the paper edge and the four cherubs are random each time (never no border, never the engraved border, never a straight, drawn or flat paper edge); each can be set by hand in its panel" },
+                    { t: "added", text: "Background fill (with Fade strength and Outlier removal) for the mythical sea creatures map: the basemap's edge colours fade outwards over the rest of the paper area and settle on the average ocean colour, which the creatures' default colour, Fit to ocean colour (auto), is matched to" },
+                    { t: "added", text: "Easter eggs list in the properties panel, opened by one hotkey (Alt+Shift+E, settable in Settings > Map display > Easter eggs): Dino Tracker, Dogfight, Cars and Mythical Sea Creatures Map; each opens its own settings with a back button to the list" },
+                    { t: "changed", text: "The Cars settings moved from a floating box into the properties panel", why: "All easter egg settings now live in the one place" },
+                    { t: "changed", text: "The map now starts at zoom level 6 (it was 7)", why: "So the whole Tasmania frame is in view when the app loads" }
+                ]},
+                { v: "1.15.0", date: "2026-12-06", changes: [
+                    { t: "added", text: "In the 3D view, hovering an item in the Places list highlights its pin or line, as it does on the 2D map" },
+                    { t: "changed", text: "The 3D options moved from their own side tab into Settings, under 3D view", why: "The 3D tab in the side rail is gone; Ctrl+K 3D view: options and buildings opens it" },
+                    { t: "changed", text: "The 3D controls sit closer to the right edge of the map while still clearing the view cube letters and the compass marker as they turn" },
+                    { t: "fixed", text: "The Detail tool button now has an icon (also in the compact toolbar) and a tooltip" }
+                ]},
+                { v: "1.14.1", date: "2026-12-06", changes: [
+                    { t: "changed", text: "3D and 2D map controls replaced with the view cube, Orbit and Fly sticks, five compass skins (needle or dial), zoom slider and a single 2D/3D button; choose them in the 3D tab", why: "The compass now shows in 2D only" },
+                    { t: "changed", text: "The Detail properties panel now looks like the app's panels: the detail's name as title, an x to close, and Reset instead of Reset look" },
+                    { t: "changed", text: "The enlarged Detail map shows the same placemarks, paths and polygons as the main map and no longer repeats the map attribution" },
+                    { t: "changed", text: "The Detail tool icon is a square with a magnifying glass in its bottom right corner" }
+                ]},
+                { v: "1.14.0", date: "2026-12-05", changes: [
+                    { t: "added", text: "Detail tool in the map tools: drag a rectangle on the map and get an enlarged, floating second map of that area joined to it by connector lines", why: "Each detail is a polygon item in the Places list, so visibility, rename, delete, saving and KML export work as usual" },
+                    { t: "added", text: "Map properties panel for a detail: header texts and sizes, colour, outline, fill, connection style, zoom cone, arrowheads and the return effect after a zoom" },
+                    { t: "added", text: "After a zoom the connector lines grow out from the small rectangle while fading in, instead of lagging behind the zoom animation" },
+                    { t: "added", text: "Details work on a rotated 2D map: the small rectangle turns with the map and the enlarged box stays north up" }
+                ]},
+                { v: "1.13.0", date: "2026-12-05", changes: [
+                    { t: "added", text: "Your places in 3D: placemarks as pins with labels, paths and polygon outlines draped over the terrain and hidden behind hills (switch in the 3D tab)" },
+                    { t: "added", text: "The compass rotates the 2D map: drag the ring, click it for north; markers and labels stay upright and the drawing tools turn the map back to north first" },
+                    { t: "changed", text: "Easter eggs are switched off in 3D and while the map is rotated, and any that are out are removed when 3D opens", why: "They are flat, north-up drawings; the 3D view no longer switches itself to top-down for them" },
+                    { t: "changed", text: "Loading an .osm.pbf is much faster on pages with many places: the file is read in a background thread and the timings are logged to the console" },
+                    { t: "fixed", text: "The compass needle no longer drifts off the centre of its circle when rotating in 3D" }
+                ]},
+                { v: "1.12.0", date: "2026-12-05", changes: [
+                    { t: "added", text: "3D view: the map drawn on the heights from your HGT files, with the map or imagery draped over it", why: "Open it with the 3D button at the top right of the map, the 3D tab in the side rail, or Ctrl+K" },
+                    { t: "added", text: "Google Earth style navigation in 3D: drag to grab the ground, right-drag or Ctrl-drag to turn and tilt, scroll to zoom to the pointer, arrow keys, touch pinch and twist" },
+                    { t: "added", text: "A compass at the top right of the map, in 2D and 3D: drag the ring to rotate, click to point north" },
+                    { t: "added", text: "3D buildings from an .osm.pbf file (load it in the 3D tab or drop it on the map); they are kept in the browser" },
+                    { t: "added", text: "A 3D tab in the side rail with exaggeration, relief shading, detail, ground colour, haze and building settings" },
+                    { t: "changed", text: "Easter eggs still run in 3D: the view turns straight down while one runs, then tilts back", why: "The eggs are flat 2D drawings tied to the 2D map" }
+                ]},
+                { v: "1.11.0", date: "2026-12-03", changes: [
+                    { t: "changed", text: "Ctrl-click on the selected row in Places now deselects it" },
+                    { t: "changed", text: "Picking several items on the map switches Places to its Selection panel" },
+                    { t: "changed", text: "The Selection panel hides the View archive button" },
+                    { t: "changed", text: "The Selection panel closes when fewer than two items stay selected" },
+                    { t: "changed", text: "Stop easter eggs messages stay on screen longer" },
+                    { t: "changed", text: "Pressing Stop again while eggs are dying shows a message instead of killing them twice" },
+                    { t: "changed", text: "The message when no easter egg is running was reworded" }
+                ]},
                 { v: "1.10.0", date: "2026-12-03", changes: [
                     { t: "changed", text: "The stop hotkey is now Alt+Shift+A" },
                     { t: "changed", text: "Stopping easter eggs now gets you a random, teasing remark" },

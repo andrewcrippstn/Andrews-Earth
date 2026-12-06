@@ -1976,7 +1976,7 @@ function set(o){
 }
 return {
   init,destroy,set,touch,resize:resizeCanvas,
-  spawn:spawnScene,clear:()=>clearScenes(true),dieAll,clearRemains:()=>clearDecals(),
+  spawn:spawnScene,clear:()=>clearScenes(true),dieAll,isDying:()=>scenes.length>0&&scenes.every(sc=>sc.dying||sc.ended),clearRemains:()=>clearDecals(),
   scenes:()=>scenes,actors:()=>{const r=[];for(const sc of scenes)for(const a of sc.actors)if(!a.gone)r.push(a);return r;},
   latLngOf:a=>a.sc.toLatLng(a.x,a.y),
   notice,describe,roleOf,spriteSrc,highlight:a=>{highlight=a;},isHeld:a=>held===a,
@@ -1986,3 +1986,4 @@ return {
 };
 
 })();
+
