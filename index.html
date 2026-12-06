@@ -51,7 +51,7 @@
   again" (shown only when the plug-in is loaded). Without that folder the app
   runs normally and the dinosaurs simply have no water test.
   MYTHICAL SEA CREATURES MAP (fifth optional plug-in, an always-on old-map frame, not a typical egg) lives in ./sea-creatures-egg/ (sea-creatures-egg.js, README-AI.md; the 10 MB
-  tasmania-map-assets.js sits next to it, or next to the single file, and is optional). Loader: loadSeaCreaturesMap. Its settings panel is #sc-panel.
+  sea-creatures-assets.js sits next to it, or next to the single file, and is optional). Loader: loadSeaCreaturesMap. Its settings panel is #sc-panel.
   EASTER EGGS LIST (EGG-HOOK hub, just before EGG-HOOK:END): #eggs-panel lists the installed eggs in the properties slot; ONE hotkey (FLAGS.eggListKey,
   default Alt+Shift+E) opens it; every egg panel (#egg-panel, #sky-panel, #car-panel, #race-panel, #sc-panel) has a back button to it. A new egg = a row in EGG_REG.
   ------------------------------------------------------------
@@ -14706,8 +14706,11 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-                        const APP_VERSION = "1.17.0";
+                        const APP_VERSION = "1.17.1";
             const CHANGELOG = [
+                { v: "1.17.1", date: "2026-12-06", changes: [
+                    { t: "changed", text: "The Mythical Sea Creatures assets file is now called sea-creatures-assets.js (it was tasmania-map-assets.js)", why: "One name, so a missing file gives one browser console message, not two" }
+                ]},
                 { v: "1.17.0", date: "2026-12-06", changes: [
                     { t: "added", text: "Easter egg: cars race on race tracks from your .osm.pbf when you zoom in", why: "Works in 2D and 3D, one race at a time; settings in the Easter eggs list or Alt+Shift+R" },
                     { t: "added", text: "Race egg settings: laps, crashes, asphalt, walls and start zoom" },

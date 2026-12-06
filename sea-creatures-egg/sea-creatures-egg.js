@@ -2,7 +2,7 @@
    MYTHICAL SEA CREATURES MAP (optional plug-in, always-on "easter egg"). Lives OUTSIDE index.html, in ./sea-creatures-egg/. The app runs normally without it.
    What it does: draws the mythical sea creatures old-map look over the live map: a ruled border round the Tasmania region (Leaflet moves and zooms it with the map),
    a sheet of paper with a torn / burnt / frayed / deckled edge lying on a leather (or wood, slate...) surface, corner cherubs, and sea monsters / ships in the
-   ocean around Tasmania. It is ported from the standalone old-map page (tasmania-map.html + tasmania-map-assets.js).
+   ocean around Tasmania. It is ported from the standalone old-map page (tasmania-map.html + its assets file, now sea-creatures-assets.js).
    Rules (from the owner):
    - It is on when the app loads and while the map is zoomed out. When zoomed in past "Hide when zoomed in beyond" (default 10), or when the view is wholly
      inside the paper (nothing of the frame can be seen), or in free 3D, it draws nothing and removes its layers.
@@ -13,7 +13,7 @@
    - Background fill (Fade strength, Outlier removal) fades the basemap's edge colours outwards over the paper area beyond the imagery and measures the ocean
      colour; the images' default colour is "Fit to ocean colour (auto)", matched to it.
    - Settings live in the Properties slot (#sc-panel). Open them from the Easter eggs list (one hotkey, Alt+Shift+E by default) or window.SeaCreaturesMap.open().
-   Needs from the page: Leaflet (global L), window.AE_EGG_HOST (map, showToast, closeEditorPanel, syncDock). Optional: sea-creatures-map-assets.js, or the older name tasmania-map-assets.js (10 MB: sprites,
+   Needs from the page: Leaflet (global L), window.AE_EGG_HOST (map, showToast, closeEditorPanel, syncDock). Optional: sea-creatures-assets.js (10 MB: sprites,
    border art, paper textures) next to the page; without it only the drawn borders are available and there are no images, cherubs or paper.
    Public API: window.SeaCreaturesMap = { version, toggle, open, close, isOpen, reroll, refill, debug }.
    ===================================================================================================== */
@@ -57,7 +57,7 @@
         return new Promise(res => {
             if (window.TM_ASSETS) return res(true);
             const single = !!document.querySelector('script[data-embedded]');                    // single-file build: the assets file sits next to the page
-            const tries = single ? ['tasmania-map-assets.js', 'sea-creatures-map-assets.js'] : ['sea-creatures-egg/tasmania-map-assets.js', 'sea-creatures-egg/sea-creatures-map-assets.js'];   // the assets file may carry either name
+            const tries = single ? ['sea-creatures-assets.js'] : ['sea-creatures-egg/sea-creatures-assets.js'];   // the one optional assets file
             (function next(i) {
                 if (i >= tries.length) return res(false);
                 const s = document.createElement('script'); s.src = tries[i];
@@ -568,7 +568,7 @@ function onLand(n,u,v,w,flip){            // true if any visible part of the ima
         $p('brd-now').textContent = S.brd === 'random' ? 'This time: ' + (BRD_NAMES[RES.brd] || RES.brd) : '';
         $p('pe-now').textContent = S.pe === 'random' ? 'This time: ' + (PE_NAMES[RES.pe] || RES.pe) : '';
         $p('fadeinfo').textContent = FADE_INFO;
-        $p('assets').textContent = ASSETS_OK ? '' : 'sea-creatures-map-assets.js (or tasmania-map-assets.js) was not found next to the page, so only the drawn borders are available (no images, cherubs or paper).';
+        $p('assets').textContent = ASSETS_OK ? '' : 'sea-creatures-assets.js was not found next to the page, so only the drawn borders are available (no images, cherubs or paper).';
         panel.querySelector('#sc-sub').textContent = S.on ? (wantOn() ? 'Easter egg · showing' : 'Easter egg · hidden at this zoom') : 'Easter egg · switched off';
     }
     const REACT = { brd: 'frame', eg: 'frame', pe: 'frame', ps: 'frame', sf: 'frame', col: 'frame', rough: 'frame', sh: 'frame', cr: 'frame', stn: 'frame', cu: 'frame', z0: 'frame', z1: 'frame', za: 'frame', on: 'sync', maxZ: 'sync', bg: 'sync', str: 'fade', out: 'fade', chr: 'cherubs', chs: 'cherubs', mon: 'sync', pal: 'pal' };
