@@ -705,8 +705,10 @@ function createOrientationCube(map, host) {
 .oc-ring{position:absolute;left:-35px;top:-35px;width:130px;height:130px;box-sizing:border-box;border-radius:50%;border:15px solid rgba(46,54,70,.88);transform:rotateX(90deg) translateZ(-30px);cursor:ew-resize}
 .oc-ring b{position:absolute;width:20px;height:20px;margin:-10px;line-height:20px;text-align:center;font:800 16px system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000;cursor:pointer}
 .oc-ring b:hover{color:#8ab8f2}
-.oc-ring b:nth-child(1){left:50%;top:-8px}.oc-ring b:nth-child(2){left:calc(100% + 8px);top:50%}
-.oc-ring b:nth-child(3){left:50%;top:calc(100% + 8px)}.oc-ring b:nth-child(4){left:-8px;top:50%}`;
+.oc-ring b:nth-of-type(1){left:50%;top:-8px}.oc-ring b:nth-of-type(2){left:calc(100% + 8px);top:50%}
+.oc-ring b:nth-of-type(3){left:50%;top:calc(100% + 8px)}.oc-ring b:nth-of-type(4){left:-8px;top:50%}
+.oc-ring i.oc-sec{position:absolute;inset:-15px;background:rgba(255,255,255,.1);cursor:pointer}
+.oc-ring i.oc-sec:hover{background:rgba(138,184,242,.62)}`;
     document.head.appendChild(st);
   }
   const NB = {s:{n:'FRONT', up:'t', dn:'b', lf:'w', rt:'e'}, n:{n:'BACK', up:'t', dn:'b', lf:'e', rt:'w'}, e:{n:'RIGHT', up:'t', dn:'b', lf:'s', rt:'n'},
@@ -714,6 +716,15 @@ function createOrientationCube(map, host) {
   const FROM = {s:0, w:90, n:180, e:270};
   const box = document.createElement('div'), cube = document.createElement('div'), ring = document.createElement('div');
   box.className = 'oc-box'; cube.className = 'oc-cube'; ring.className = 'oc-ring';
+  /* eight 45-degree sections on the ring (N, NE, E ...): a click on one eases the bearing to its centre. Each section is clipped to the band (clip-path), so only the band is clickable; the
+     thin gaps between sections are the dividers. Skipped where clip-path: path() is not supported (the four letters still work). */
+  if (window.CSS && CSS.supports && CSS.supports('clip-path', 'path("M0 0L1 1Z")')) {
+    const R1 = 65, R0 = 50, CC = 65, pt = (r, a) => (CC + r * Math.sin(a * Math.PI / 180)).toFixed(1) + ' ' + (CC - r * Math.cos(a * Math.PI / 180)).toFixed(1);
+    ['North', 'North-east', 'East', 'South-east', 'South', 'South-west', 'West', 'North-west'].forEach((nm, k) => {
+      const a0 = k * 45 - 22.5 + .9, a1 = k * 45 + 22.5 - .9, sec = document.createElement('i'); sec.className = 'oc-sec'; sec.dataset.b = k * 45; sec.title = nm;
+      sec.style.clipPath = 'path("M' + pt(R1, a0) + 'A' + R1 + ' ' + R1 + ' 0 0 1 ' + pt(R1, a1) + 'L' + pt(R0, a1) + 'A' + R0 + ' ' + R0 + ' 0 0 0 ' + pt(R0, a0) + 'Z")'; ring.appendChild(sec);
+    });
+  }
   [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([t, b]) => { const l = document.createElement('b'); l.textContent = t; l.dataset.b = b; ring.appendChild(l); });
   cube.appendChild(ring);
   for (const f in NB) {
@@ -874,7 +885,7 @@ async function enter() {
     busyEl.textContent = 'Starting 3D view…'; busyEl.style.display = 'block';
     try { await loadThree(); } catch (e) { busyEl.style.display = 'none'; showToast('Could not load the 3D engine (three.js). Check your internet connection.', 'fa-triangle-exclamation', { error: true }); return; }
     busyEl.style.display = 'none';
-    try { ensureEngine(); } catch (e) { console.error(e); showToast('3D view is not available in this browser (WebGL)', 'fa-triangle-exclamation', { error: true }); return; }
+    try { ensureEngine(); } catch (e) { console.error(e); showToast('3D view needs WebGL, which this browser could not start. Check that hardware acceleration is on (Edge: Settings > System and performance; Chrome: Settings > System) or try another browser.', 'fa-triangle-exclamation', { error: true, duration: 9000 }); return; }
     if (mode !== 'off') return;
     if (document.querySelector('.map-tool.active')) { const c = document.getElementById('draw-status-cancel'); if (c) c.click(); }
     const h0 = -bearing * D2R; cancelAnimationFrame(rotAnim); setBearing(0);        // a rotated 2D map opens in 3D with the same heading
@@ -884,7 +895,7 @@ async function enter() {
     leafletHandlers(false); mode = 'free'; setClasses();
     goal.pitch = 0.95; goal.range = cam.range * 0.9;
     dirty = true; startLoop(); renderPanelSoon(); syncPlaces(true);
-    if (!store.size) showToast('3D view: no HGT terrain loaded yet, so the ground is flat. Load HGT files in the Terrain tab.', 'fa-mountain', { duration: 5000 });
+    if (!store.size) showToast('3D view: no HGT terrain loaded yet, so the ground is flat. Import HGT files in Settings > Imported data.', 'fa-mountain', { duration: 5000 });
 }
 function leave(immediate) {
     if (mode === 'off') return;
@@ -1029,13 +1040,19 @@ function osmParserFactory() {
             else if (f === 2 && wt === 2) groups.push([s, e]);
             else if (f === 17 && wt === 0) gran = v; else if (f === 19 && wt === 0) latOff = v; else if (f === 20 && wt === 0) lonOff = v;
         });
-        return { strs, groups, gran, latOff, lonOff, bsid: strs.indexOf('building') };
+        return { strs, groups, gran, latOff, lonOff, bsid: strs.indexOf('building'), hsid: strs.indexOf('highway'), lsid: strs.indexOf('leisure'), rsid: strs.indexOf('raceway'), tsid: strs.indexOf('track') };
     }
     function tagsOf(b, strs, ks, ke, vs, ve) {
         const k = [], v = []; packed(b, ks, ke, x => k.push(x)); packed(b, vs, ve, x => v.push(x));
         const t = {}; for (let i = 0; i < k.length; i++) { const key = strs[k[i]]; if (WANT.has(key)) t[key] = strs[v[i]]; } return t;
     }
     function hasKey(b, ks, ke, sid) { let hit = false; if (sid < 0) return false; packed(b, ks, ke, x => { if (x === sid) hit = true; }); return hit; }
+    // One pass over a way's keys: bit 1 = has "building", bit 2 = has "highway", bit 4 = has "leisure" (a sid of -1 never matches)
+    function wayFlags(b, ks, ke, bs, hs, ls) { let m = 0; packed(b, ks, ke, x => { if (x === bs) m |= 1; else if (x === hs) m |= 2; else if (x === ls) m |= 4; }); return m; }
+    // Cheap exact pre-check on the packed key / value ids: does the way carry highway=raceway or leisure=track? (the full tags are decoded only then)
+    function trackLike(b, ks, ke, vs, ve, hs, rs, ls, ts) { const A = { b, p: ks }, V = { b, p: vs }; while (A.p < ke && V.p < ve) { const k = rv(A), v = rv(V); if ((k === hs && v === rs) || (k === ls && v === ts)) return true; } return false; }
+    function allTags(b, strs, ks, ke, vs, ve) { const k = [], v = []; packed(b, ks, ke, x => k.push(x)); packed(b, vs, ve, x => v.push(x)); const t = {}; for (let i = 0; i < k.length; i++) t[strs[k[i]]] = strs[v[i]]; return t; }
+    const isTrack = t => t.highway === 'raceway' || (t.leisure === 'track' && /(motor|kart|speedway|drag|rally)/.test(t.sport || ''));      // the same rule the Track Day egg used when it read the file itself
     function refsOf(b, a, z) { const r = []; let acc = 0; packed(b, a, z, x => { acc += zz(x); r.push(acc); }); return r; }
     function wayHead(b, s, e) {
         const w = { id: 0, ks: 0, ke: 0, vs: 0, ve: 0, ra: 0, rz: 0 };
@@ -1078,44 +1095,160 @@ function osmParserFactory() {
         } return rings;
     }
     function inRing(lat, lon, pts) { let ins = false; for (let i = 0, j = pts.length / 2 - 1; i < pts.length / 2; j = i++) { const yi = pts[i * 2], xi = pts[i * 2 + 1], yj = pts[j * 2], xj = pts[j * 2 + 1]; if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) ins = !ins; } return ins; }
-    return async function parse(file, progress) {
+    /* ---- speed helpers (1.20.1) ---- */
+    function rvSafe(st) { let r = 0, m = 1, x; do { if (st.p >= st.b.length) return null; x = st.b[st.p++]; r += (x & 127) * m; m *= 128; } while (x & 128); return r; }
+    // Field number of the first entity in a PrimitiveBlock's first group (1 node, 2 dense nodes, 3 way, 4 relation, 5 changeset), read from the START of the inflated bytes only.
+    // null = more bytes are needed, 0 = not understood.
+    function firstGroup(buf) {
+        const st = { b: buf, p: 0 };
+        for (;;) {
+            const tag = rvSafe(st); if (tag === null) return null; const f = Math.floor(tag / 8), wt = tag & 7;
+            if (wt === 2) {
+                const l = rvSafe(st); if (l === null) return null;
+                if (f === 2) { const tg = rvSafe(st); return tg === null ? null : Math.floor(tg / 8); }
+                st.p += l; if (st.p > buf.length) return null;
+            } else if (wt === 0) { if (rvSafe(st) === null) return null; }
+            else if (wt === 1) st.p += 8; else if (wt === 5) st.p += 4; else return 0;
+        }
+    }
+    async function peekKind(file, bl) {            // what kind of block this is, without inflating all of it: inflate the first few KB, then stop the stream
+        const b = new Uint8Array(await file.slice(bl.start, bl.start + bl.size).arrayBuffer()); let raw = null, zl = null;
+        walk(b, 0, b.length, (f, wt, v, s, e) => { if (f === 1 && wt === 2) raw = b.subarray(s, e); else if (f === 3 && wt === 2) zl = b.subarray(s, e); });
+        if (raw) { const r = firstGroup(raw); return r === null ? 0 : r; }
+        if (!zl || typeof DecompressionStream === 'undefined') return 0;
+        const rd = new Blob([zl]).stream().pipeThrough(new DecompressionStream('deflate')).getReader(); let buf = new Uint8Array(0), res = null;
+        try {
+            for (;;) {
+                const { value, done } = await rd.read();
+                if (value) { const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb; res = firstGroup(buf); if (res !== null) break; }
+                if (done) break;
+            }
+        } finally { try { await rd.cancel(); } catch (e) {} }
+        return res === null ? 0 : res;
+    }
+    async function* pipe(items, fn, depth) {       // fn(item) runs up to `depth` items ahead (the browser inflates in other threads meanwhile); results come back in order
+        const q = []; let i = 0;
+        const fill = () => { while (q.length < depth && i < items.length) { const it = items[i++], pr = fn(it); pr.catch(() => {}); q.push([it, pr]); } };
+        fill();
+        while (q.length) { const [it, pr] = q.shift(); fill(); yield [it, await pr]; }
+    }
+    function lowerBound(a, x, n) { let lo = 0, hi = n === undefined ? a.length : n; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; }
+    /* Pass 3 as a function of a list of blocks and the sorted need list, so child workers can run exactly this code on a share of the blocks. Returns the nodes found as sparse arrays
+       (ix = index in the need list, la, lo). onDone(size) is called after each block. */
+    async function scanNodes(file, blocks, NI, onDone) {
+        const nu = NI.length; let idsB = new Float64Array(8192), mp = new Int32Array(8192), mi = new Int32Array(8192), cap = 1 << 16, cnt = 0, rix = new Int32Array(cap), rla = new Float64Array(cap), rlo = new Float64Array(cap);
+        const put = (j, a, o) => { if (cnt === cap) { cap *= 2; const x = new Int32Array(cap), y = new Float64Array(cap), z = new Float64Array(cap); x.set(rix); y.set(rla); z.set(rlo); rix = x; rla = y; rlo = z; } rix[cnt] = j; rla[cnt] = a; rlo[cnt] = o; cnt++; };
+        for await (const [info, data] of pipe(blocks, i => bytes(file, i.start, i.size), 3)) {
+            const blk = block(data), sc = 1e-9 * blk.gran;
+            for (const [gs, ge] of blk.groups) walk(data, gs, ge, (f, wt, v, s, e) => {
+                if (f !== 2 || wt !== 2) return; let is = 0, ie = 0, as = 0, os = 0;
+                walk(data, s, e, (f2, w2, v2, s2, e2) => { if (w2 !== 2) return; if (f2 === 1) { is = s2; ie = e2; } else if (f2 === 8) as = s2; else if (f2 === 9) os = s2; });
+                if (!ie || !as || !os) return;
+                const st = { b: data, p: is }; let n = 0, acc = 0, asc = true, prev = -Infinity;
+                while (st.p < ie) {                                              // the ids first: most blocks hold few or none of the nodes we need, so lat / lon are decoded only up to the last one needed
+                    if (n === idsB.length) { const g = new Float64Array(n * 2); g.set(idsB); idsB = g; mp = new Int32Array(n * 2); mi = new Int32Array(n * 2); }
+                    acc += zz(rv(st)); if (!(acc > prev)) asc = false; prev = acc; idsB[n++] = acc;
+                }
+                if (!n) return; let m = 0;
+                if (asc) {                                                       // ids ascend (sorted file): merge with the sorted need list
+                    let j = lowerBound(NI, idsB[0], nu); if (j >= nu || NI[j] > idsB[n - 1]) return;
+                    for (let i = 0; i < n && j < nu; i++) { const id = idsB[i]; while (j < nu && NI[j] < id) j++; if (j < nu && NI[j] === id) { mp[m] = i; mi[m++] = j; j++; } }
+                } else for (let i = 0; i < n; i++) { const j = lowerBound(NI, idsB[i], nu); if (j < nu && NI[j] === idsB[i]) { mp[m] = i; mi[m++] = j; } }
+                if (!m) return;
+                let last = 0; for (let k = 0; k < m; k++) if (mp[k] > last) last = mp[k];
+                const sl = { b: data, p: as }, so = { b: data, p: os }; let a = 0, c = 0, k = 0, ord = true; for (let k2 = 1; k2 < m; k2++) if (mp[k2] < mp[k2 - 1]) ord = false;
+                if (ord) { for (let i = 0; i <= last; i++) { a += zz(rv(sl)); c += zz(rv(so)); if (i === mp[k]) { put(mi[k], blk.latOff * 1e-9 + sc * a, blk.lonOff * 1e-9 + sc * c); k++; } } }
+                else { const la = new Float64Array(last + 1), lo = new Float64Array(last + 1); for (let i = 0; i <= last; i++) { a += zz(rv(sl)); c += zz(rv(so)); la[i] = a; lo[i] = c; } for (let q = 0; q < m; q++) put(mi[q], blk.latOff * 1e-9 + sc * la[mp[q]], blk.lonOff * 1e-9 + sc * lo[mp[q]]); }
+            });
+            await onDone(info.size);
+        }
+        return { ix: rix.slice(0, cnt), la: rla.slice(0, cnt), lo: rlo.slice(0, cnt) };
+    }
+    // Pass 3 on several child workers, each with a share of the node blocks (nested workers; any failure throws and the caller reads the blocks itself). onBytes(size) reports progress.
+    async function scanNodesParallel(file, list, NI, K, onBytes) {
+        const src = 'const f=(' + osmParserFactory.toString() + ')();self.onmessage=async e=>{try{const r=await f.nodes(e.data.file,e.data.blocks,e.data.NI,sz=>self.postMessage({d:sz}));' +
+            'self.postMessage({ok:r},[r.ix.buffer,r.la.buffer,r.lo.buffer]);}catch(err){self.postMessage({err:String(err&&err.message||err)});}}';
+        const url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' })), ws = [];
+        try {
+            const total = list.reduce((a, i) => a + i.size, 0), chunks = []; let cur = [], acc = 0;
+            for (const i of list) { cur.push(i); acc += i.size; if (acc >= total / K * (chunks.length + 1) && chunks.length < K - 1) { chunks.push(cur); cur = []; } }
+            if (cur.length) chunks.push(cur);
+            return await Promise.all(chunks.map(ch => new Promise((ok, bad) => {
+                const w = new Worker(url); ws.push(w);
+                w.onmessage = e => { const m = e.data; if (m.d) onBytes(m.d); else if (m.ok) ok(m.ok); else if (m.err) bad(new Error(m.err)); };
+                w.onerror = ev => bad(new Error((ev && ev.message) || 'child worker failed')); w.postMessage({ file, blocks: ch, NI });
+            })));
+        } finally { ws.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
+    }
+    const parse = async function parse(file, progress, opts) {
+        const tk = !!(opts && opts.tracks), trackWays = [];                       // opts.tracks: also collect race track ways (for the Track Day egg) in the same passes
         const T = { p1: 0, p2: 0, p3: 0, build: 0 }; let t0 = performance.now(), done = 0, lastYield = performance.now(), lastMsg = 0; const total = file.size * 3;
         const tick = async (txt) => { const n = performance.now(); if (n - lastMsg > 150) { lastMsg = n; progress(txt + ' ' + Math.min(99, Math.round(done / total * 100)) + '%'); } if (n - lastYield > 60) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); } };
-        const bWays = [], bRels = [], memberIds = new Set(), need = new Map(), wayRefs = new Map(), infos = [];
-        for await (const bl of blobs(file)) {                                   // pass 1: building ways and multipolygon relations; remember what each blob holds
-            if (bl.type !== 'OSMData') { done += bl.size; continue; }
-            const data = await bytes(file, bl.start, bl.size), blk = block(data), info = { start: bl.start, size: bl.size, nodes: false, ways: false };
+        const bWays = [], bRels = [], memberIds = new Set(), needArr = [], wayRefs = new Map(), infos = [], list = []; let sorted = false;
+        for await (const bl of blobs(file)) {                                   // block list (headers only). The file header says whether the file is sorted nodes, then ways, then relations
+            if (bl.type === 'OSMData') list.push(bl);
+            else { if (bl.type === 'OSMHeader') { try { const hb = await bytes(file, bl.start, bl.size); walk(hb, 0, hb.length, (f, wt, v, s, e) => { if (f === 5 && wt === 2 && U8.decode(hb.subarray(s, e)) === 'Sort.Type_then_ID') sorted = true; }); } catch (e) {} } done += bl.size; }
+        }
+        let scanFrom = 0, relStart = list.length, twoPhase = false;                                                         // sorted file: the blocks before the node / way boundary hold only nodes, so pass 1 does not inflate them
+        if (sorted && list.length > 2) {
+            const memo = new Map(), kind = async i => { if (!memo.has(i)) memo.set(i, await peekKind(file, list[i])); return memo.get(i); }, nodeFirst = t => t === 1 || t === 2;
+            let lo = 0, hi = list.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (nodeFirst(await kind(mid))) lo = mid + 1; else hi = mid; }
+            let ok = lo > 1; for (const i of [0, lo >> 1]) if (ok && !nodeFirst(await kind(i))) ok = false;      // spot checks that the order really is sorted
+            if (ok) {
+                scanFrom = lo - 1;                                               // the block just before the boundary is scanned too (a block may hold nodes and ways)
+                let l2 = scanFrom, h2 = list.length; while (l2 < h2) { const mid = (l2 + h2) >> 1; if ((await kind(mid)) === 4) h2 = mid; else l2 = mid + 1; }      // first block that starts with relations
+                if (l2 > scanFrom && l2 < list.length && (await kind(l2)) === 4 && (await kind(list.length - 1)) === 4) { relStart = l2; twoPhase = true; }
+            }
+        }
+        for (let i = 0; i < scanFrom; i++) { infos.push({ start: list[i].start, size: list[i].size, nodes: true, ways: false }); done += list[i].size; }
+        T.skipped = scanFrom; T.blocks = list.length; T.relFirst = twoPhase;
+        if (twoPhase) {                                                           // sorted file: the relations are the last blocks, read them FIRST: pass 1 then knows which ways are multipolygon members and pass 2 is not needed
+            for await (const [bl, data] of pipe(list.slice(Math.max(scanFrom, relStart - 1)), b => bytes(file, b.start, b.size), 3)) {
+                const blk = block(data);
+                for (const [gs, ge] of blk.groups) walk(data, gs, ge, (f, wt, v, s, e) => { if (f === 4 && wt === 2) { const r = relOf(data, s, e, blk.strs); if (r.tags.type === 'multipolygon' && r.tags.building && r.tags.building !== 'no') { bRels.push(r); r.members.forEach(m => memberIds.add(m.id)); } } });
+                done += bl.size; await tick('Reading buildings…');
+            }
+        }
+        for await (const [bl, data] of pipe(list.slice(scanFrom, relStart), b => bytes(file, b.start, b.size), 3)) {   // pass 1: building ways and multipolygon relations; remember what each blob holds
+            const blk = block(data), info = { start: bl.start, size: bl.size, nodes: false, ways: false };
             for (const [gs, ge] of blk.groups) walk(data, gs, ge, (f, wt, v, s, e) => {
                 if (f === 1 || f === 2) info.nodes = true;
-                else if (f === 3 && wt === 2) { info.ways = true; const w = wayHead(data, s, e); if (hasKey(data, w.ks, w.ke, blk.bsid)) { const tags = tagsOf(data, blk.strs, w.ks, w.ke, w.vs, w.ve); if (isB(tags)) { const refs = refsOf(data, w.ra, w.rz); bWays.push({ id: w.id, tags, refs }); for (const r of refs) if (!need.has(r)) need.set(r, need.size); } } }
-                else if (f === 4 && wt === 2) { const r = relOf(data, s, e, blk.strs); if (r.tags.type === 'multipolygon' && r.tags.building && r.tags.building !== 'no') { bRels.push(r); r.members.forEach(m => memberIds.add(m.id)); } }
+                else if (f === 3 && wt === 2) {
+                    info.ways = true; const w = wayHead(data, s, e), fl = wayFlags(data, w.ks, w.ke, blk.bsid, tk ? blk.hsid : -1, tk ? blk.lsid : -1);
+                    if (fl & 1) { const tags = tagsOf(data, blk.strs, w.ks, w.ke, w.vs, w.ve); if (isB(tags)) { const refs = refsOf(data, w.ra, w.rz); bWays.push({ id: w.id, tags, refs }); for (const r of refs) needArr.push(r); } }
+                    if (twoPhase && memberIds.size && memberIds.has(w.id)) { const refs = refsOf(data, w.ra, w.rz); wayRefs.set(w.id, refs); for (const r of refs) needArr.push(r); }
+                    if (fl & 6 && (blk.rsid >= 0 || blk.tsid >= 0) && trackLike(data, w.ks, w.ke, w.vs, w.ve, blk.hsid, blk.rsid, blk.lsid, blk.tsid)) { const t = allTags(data, blk.strs, w.ks, w.ke, w.vs, w.ve); if (isTrack(t)) { const refs = refsOf(data, w.ra, w.rz); if (refs.length >= 2) { trackWays.push({ refs, tags: t }); for (const r of refs) needArr.push(r); } } }
+                }
+                else if (f === 4 && wt === 2 && !twoPhase) { const r = relOf(data, s, e, blk.strs); if (r.tags.type === 'multipolygon' && r.tags.building && r.tags.building !== 'no') { bRels.push(r); r.members.forEach(m => memberIds.add(m.id)); } }
             });
             infos.push(info); done += bl.size; await tick('Reading buildings…');
         }
         T.p1 = performance.now() - t0; t0 = performance.now();
-        if (memberIds.size) for (const info of infos) {                          // pass 2: the ways that make up multipolygon buildings
-            if (!info.ways) { done += info.size; continue; }
-            const data = await bytes(file, info.start, info.size), blk = block(data);
-            for (const [gs, ge] of blk.groups) walk(data, gs, ge, (f, wt, v, s, e) => { if (f === 3 && wt === 2) { const w = wayHead(data, s, e); if (memberIds.has(w.id)) { const refs = refsOf(data, w.ra, w.rz); wayRefs.set(w.id, refs); for (const r of refs) if (!need.has(r)) need.set(r, need.size); } } });
-            done += info.size; await tick('Reading buildings…');
+        if (memberIds.size && !twoPhase) {                                       // pass 2 (only when the relations could not be read first): the ways that make up multipolygon buildings
+            for (const info of infos) if (!info.ways) done += info.size;
+            for await (const [info, data] of pipe(infos.filter(i => i.ways), i => bytes(file, i.start, i.size), 3)) {
+                const blk = block(data);
+                for (const [gs, ge] of blk.groups) walk(data, gs, ge, (f, wt, v, s, e) => { if (f === 3 && wt === 2) { const w = wayHead(data, s, e); if (memberIds.has(w.id)) { const refs = refsOf(data, w.ra, w.rz); wayRefs.set(w.id, refs); for (const r of refs) needArr.push(r); } } });
+                done += info.size; await tick('Reading buildings…');
+            }
         } else done += file.size;
         T.p2 = performance.now() - t0; t0 = performance.now();
-        const lat = new Float64Array(need.size).fill(NaN), lon = new Float64Array(need.size).fill(NaN);
-        for (const info of infos) {                                              // pass 3: coordinates of just the nodes we need
-            if (!info.nodes) { done += info.size; continue; }
-            const data = await bytes(file, info.start, info.size), blk = block(data), sc = 1e-9 * blk.gran;
-            for (const [gs, ge] of blk.groups) walk(data, gs, ge, (f, wt, v, s, e) => {
-                if (f !== 2 || wt !== 2) return; let ids = null, la = null, lo = null;
-                walk(data, s, e, (f2, w2, v2, s2, e2) => {
-                    if (w2 !== 2) return; const arr = []; let acc = 0; if (f2 !== 1 && f2 !== 8 && f2 !== 9) return;
-                    packed(data, s2, e2, x => { acc += zz(x); arr.push(acc); }); if (f2 === 1) ids = arr; else if (f2 === 8) la = arr; else lo = arr;
-                });
-                if (!ids) return; for (let i = 0; i < ids.length; i++) { const ix = need.get(ids[i]); if (ix !== undefined) { lat[ix] = blk.latOff * 1e-9 + sc * la[i]; lon[ix] = blk.lonOff * 1e-9 + sc * lo[i]; } }
-            });
-            done += info.size; await tick('Reading buildings…');
+        const NI0 = Float64Array.from(needArr); needArr.length = 0; NI0.sort(); let nu = 0;      // the node ids we need, sorted and unique: lookups are a binary search or a merge, no hash table
+        for (let i = 0; i < NI0.length; i++) if (i === 0 || NI0[i] !== NI0[i - 1]) NI0[nu++] = NI0[i];
+        const NI = NI0.subarray(0, nu), lat = new Float64Array(nu).fill(NaN), lon = new Float64Array(nu).fill(NaN);
+        let hint = -2; const idxOf = r => { const h = hint + 1; if (h >= 0 && h < nu && NI[h] === r) { hint = h; return h; } const i = lowerBound(NI, r, nu); if (i < nu && NI[i] === r) { hint = i; return i; } return -1; };      // rings mostly list consecutive ids
+        for (const info of infos) if (!info.nodes) done += info.size;
+        const nodeInfos = infos.filter(i => i.nodes), done0 = done; let found = null;
+        const cores = (opts && opts.cores) || (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2, K = Math.min(4, cores - 1);      // opts.cores: a test override
+        if (K >= 2 && nodeInfos.length >= 8 && typeof Worker !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL && (typeof OSM_NO_PARALLEL === 'undefined')) {
+            const iv = setInterval(() => progress('Reading buildings… ' + Math.min(99, Math.round(done / total * 100)) + '%'), 200);      // pass 3 on child workers: the nodes are the bulk of the file and the blocks are independent
+            try { found = await scanNodesParallel(file, nodeInfos, NI0.slice(0, nu), K, sz => { done += sz; }); T.workers = K; } catch (e) { found = null; done = done0; } finally { clearInterval(iv); }
         }
+        if (!found) found = [await scanNodes(file, nodeInfos, NI, async sz => { done += sz; await tick('Reading buildings…'); })];
+        for (const r of found) for (let k = 0; k < r.ix.length; k++) { lat[r.ix[k]] = r.la[k]; lon[r.ix[k]] = r.lo[k]; }
         T.p3 = performance.now() - t0; t0 = performance.now();
-        const ring = refs => { const p = []; for (const r of refs) { const i = need.get(r); if (i !== undefined && lat[i] === lat[i]) p.push(lat[i], lon[i]); } if (p.length > 4 && p[0] === p[p.length - 2] && p[1] === p[p.length - 1]) p.length -= 2; return new Float64Array(p); };
+        let ways; if (tk) { ways = []; for (const w of trackWays) { const p = []; for (const q of w.refs) { const i = idxOf(q); if (i >= 0 && lat[i] === lat[i]) p.push([q, lon[i], lat[i]]); } if (p.length >= 2) ways.push({ p, t: w.tags }); } }   // [id, lon, lat] points, as the egg's analyse() wants them
+        const ring = refs => { const p = []; for (const r of refs) { const i = idxOf(r); if (i >= 0 && lat[i] === lat[i]) p.push(lat[i], lon[i]); } if (p.length > 4 && p[0] === p[p.length - 2] && p[1] === p[p.length - 1]) p.length -= 2; return new Float64Array(p); };
         const bs = [];
         const add = (id, pts, holes, t) => {
             if (pts.length < 6) return; const m = 111320 * Math.cos(pts[0] * Math.PI / 180); let a = 0; const n = pts.length / 2;
@@ -1131,26 +1264,27 @@ function osmParserFactory() {
         const ringStart = new Uint32Array(nr + 1), owner = new Uint32Array(nr), hole = new Uint8Array(nr), coords = new Float64Array(nv), id = new Float64Array(bs.length), h = new Float32Array(bs.length), mh = new Float32Array(bs.length), col = new Int32Array(bs.length);
         let r = 0, v = 0; bs.forEach((b, i) => { id[i] = b.id; h[i] = b.h; mh[i] = b.mh; col[i] = b.col; [b.pts].concat(b.holes || []).forEach((p, q) => { ringStart[r] = v; owner[r] = i; hole[r] = q ? 1 : 0; coords.set(p, v); v += p.length; r++; }); });
         ringStart[nr] = v; T.build = performance.now() - t0;
-        return { ringStart, owner, hole, coords, id, h, mh, col, timing: T };
+        return { ringStart, owner, hole, coords, id, h, mh, col, timing: T, ways };
     };
+    parse.nodes = scanNodes; return parse;
 }
 function osmWorkerSource() {
-    return 'const parse=(' + osmParserFactory.toString() + ')();self.onmessage=async e=>{try{const r=await parse(e.data.file,m=>self.postMessage({p:m}));' +
+    return 'const parse=(' + osmParserFactory.toString() + ')();self.onmessage=async e=>{try{const r=await parse(e.data.file,m=>self.postMessage({p:m}),{tracks:!!e.data.tracks,cores:e.data.cores});' +
         'self.postMessage({done:r},[r.ringStart.buffer,r.owner.buffer,r.hole.buffer,r.coords.buffer,r.id.buffer,r.h.buffer,r.mh.buffer,r.col.buffer]);}catch(err){self.postMessage({err:String(err&&err.message||err)});}}';
 }
-async function parseOsm(file, progress) {
+async function parseOsm(file, progress, opts) {
     if (window.Worker) {
         let url = null, w = null, parserFailed = false;
         try {
             url = URL.createObjectURL(new Blob([osmWorkerSource()], { type: 'application/javascript' })); w = new Worker(url);
             return await new Promise((ok, bad) => {
                 w.onmessage = e => { if (e.data.p) progress(e.data.p); else if (e.data.done) ok(e.data.done); else if (e.data.err) { parserFailed = true; bad(new Error(e.data.err)); } };
-                w.onerror = ev => bad(new Error(ev.message || 'worker failed')); w.postMessage({ file });
+                w.onerror = ev => bad(new Error(ev.message || 'worker failed')); w.postMessage({ file, tracks: !!(opts && opts.tracks), cores: window.__osmCores });
             });
         } catch (e) { if (parserFailed) throw e; console.warn('earth3d: worker unavailable, reading on the main thread', e); }
         finally { if (w) w.terminate(); if (url) URL.revokeObjectURL(url); }
     }
-    return osmParserFactory()(file, progress);
+    return osmParserFactory()(file, progress, opts);
 }
 const osm = { buildings: [], grid: new Map(), name: '', count: 0, bbox: null };
 const CELL = 0.01;
@@ -1163,18 +1297,19 @@ function setOsmFromPacked(d, name) {
     let la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
     bs.forEach(b => { if (!b.pts) return; const i = osm.buildings.push(b) - 1, k = cellKey(b.pts[0], b.pts[1]); let a = osm.grid.get(k); if (!a) osm.grid.set(k, a = []); a.push(i); la0 = Math.min(la0, b.pts[0]); la1 = Math.max(la1, b.pts[0]); lo0 = Math.min(lo0, b.pts[1]); lo1 = Math.max(lo1, b.pts[1]); });
     osm.name = name; osm.count = osm.buildings.length; osm.bbox = osm.count ? { la0, la1, lo0, lo1 } : null; rebuildBuildingsSoon(); renderPanelSoon();
+    setTimeout(() => { try { window.dispatchEvent(new Event('ae:osm')); } catch (e) {} }, 0);      // the host's Get started list refreshes
 }
 async function loadOsmFiles(files) {
     const f = Array.from(files).find(x => /\.pbf$/i.test(x.name)); if (!f) { showToast('Choose an .osm.pbf file', 'fa-triangle-exclamation'); return; }
     const t0 = performance.now(); busyEl.textContent = 'Reading buildings… 0%'; busyEl.style.display = 'block';
     try {
-        const d = await parseOsm(f, txt => { busyEl.textContent = txt; });
+        const d = await parseOsm(f, txt => { busyEl.textContent = txt; }, { tracks: !!(window.TrackDayEgg && window.TrackDayEgg.onOsmWays) });      // the race egg's tracks come out of the same passes
         setOsmFromPacked(d, f.name); busyEl.style.display = 'none';
-        console.info('[earth3d] ' + f.name + ': ' + osm.count + ' buildings in ' + Math.round(performance.now() - t0) + ' ms (pass 1 ' + Math.round(d.timing.p1) + ', pass 2 ' + Math.round(d.timing.p2) + ', pass 3 ' + Math.round(d.timing.p3) + ', build ' + Math.round(d.timing.build) + ' ms)');
+        console.info('[earth3d] ' + f.name + ': ' + osm.count + ' buildings in ' + Math.round(performance.now() - t0) + ' ms (pass 1 ' + Math.round(d.timing.p1) + ', pass 2 ' + Math.round(d.timing.p2) + ', pass 3 ' + Math.round(d.timing.p3) + ', build ' + Math.round(d.timing.build) + ' ms; ' + (d.timing.skipped || 0) + ' of ' + (d.timing.blocks || 0) + ' blocks not inflated in pass 1, ' + (d.timing.workers || 1) + ' node reader' + ((d.timing.workers || 1) > 1 ? 's' : '') + ')');
         showToast(osm.count ? osm.count.toLocaleString() + ' buildings loaded from ' + f.name + ' in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s' : 'No buildings found in ' + f.name, 'fa-city', { duration: 4000 });
         if (osm.count && !P.buildings) { P.buildings = true; savePrefs(); }
         saveOsm(d, f.name).catch(() => {});
-        try { if (window.TrackDayEgg && window.TrackDayEgg.onOsmFile) window.TrackDayEgg.onOsmFile(f); } catch (e) {}      // EGG-HOOK: the race egg reads its race tracks from the same file
+        try { const TD = window.TrackDayEgg; if (TD) { if (d.ways && TD.onOsmWays) TD.onOsmWays(f.name, d.ways); else if (TD.onOsmFile) TD.onOsmFile(f); } } catch (e) {}      // EGG-HOOK: the race egg gets its race tracks from the same passes (an older egg file reads the file itself)
     } catch (e) { console.error(e); busyEl.style.display = 'none'; showToast('Could not read ' + f.name + ': ' + (e && e.message || e), 'fa-triangle-exclamation', { error: true, detail: e }); }
 }
 function idb() { return new Promise((res, rej) => { const r = indexedDB.open('ae-earth3d', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
@@ -1188,7 +1323,7 @@ async function restoreOsm() {
         if (d) setOsmFromPacked(d, d.name);
     } catch (e) { /* nothing stored */ }
 }
-async function clearOsm() { osm.buildings = []; osm.grid = new Map(); osm.count = 0; osm.name = ''; osm.bbox = null; rebuildBuildingsSoon(); renderPanelSoon(); try { const db = await idb(); db.transaction('kv', 'readwrite').objectStore('kv').delete('osm'); } catch (e) {} }
+async function clearOsm() { setTimeout(() => { try { window.dispatchEvent(new Event('ae:osm')); } catch (e) {} }, 0); osm.buildings = []; osm.grid = new Map(); osm.count = 0; osm.name = ''; osm.bbox = null; rebuildBuildingsSoon(); renderPanelSoon(); try { const db = await idb(); db.transaction('kv', 'readwrite').objectStore('kv').delete('osm'); } catch (e) {} }
 
 /* ---- rendering: one merged mesh per 0.01 degree cell, built only near the camera ---- */
 const chunks = new Map(); let bGen = 0, bFrame = 0;
@@ -1367,43 +1502,39 @@ function updateLines() { for (const l of lineList) l.material.uniforms.uFocal.va
 
 /* ============================ sidebar panel ============================ */
 let panelHost = null, panelTimer = 0;
-function renderPanelSoon() { if (!panelHost || panelTimer) return; panelTimer = setTimeout(() => { panelTimer = 0; if (panelHost && panelHost.isConnected && panelHost.firstElementChild && panelHost.firstElementChild.id === 'e3d-p-toggle') renderPanel(panelHost); }, 120); }
+function renderPanelSoon() { if (!panelHost || panelTimer) return; panelTimer = setTimeout(() => { panelTimer = 0; if (panelHost && panelHost.isConnected && panelHost.firstElementChild && panelHost.firstElementChild.id === 'e3d-p-load') renderPanel(panelHost); }, 120); }
 const osmInput = document.createElement('input'); osmInput.type = 'file'; osmInput.accept = '.pbf'; osmInput.style.display = 'none'; document.body.appendChild(osmInput);
 osmInput.addEventListener('change', () => { if (osmInput.files.length) loadOsmFiles(osmInput.files); osmInput.value = ''; });
+/* "Load .osm.pbf file" on the 3D page opens Settings > Imported data (the host answers the event and sets detail.handled); without a host the file chooser opens as before. */
+function openImportPage() { const d = { group: 'imported', focus: 'osm', handled: false }; try { window.dispatchEvent(new CustomEvent('ae:open-settings', { detail: d })); } catch (e) {} if (!d.handled) osmInput.click(); }
 function renderPanel(host) {
     panelHost = host; host.innerHTML = ''; host.classList.add('e3d-panel');
-    const on = mode !== 'off', el = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.firstElementChild; };
-    host.appendChild(el(`<button type="button" class="e3d-big" id="e3d-p-toggle"><i class="fas fa-cube"></i> ${on ? 'Back to 2D map' : 'Enter 3D view'}</button>`));
-    host.appendChild(el(`<div class="e3d-note">${store.size ? '<b>' + store.size + '</b> HGT tile' + (store.size === 1 ? '' : 's') + ' give the ground its height.' : 'No HGT terrain is loaded, so the ground will be flat. Load HGT files in the Terrain tab.'}</div>`));
+    const el = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.firstElementChild; };
+    const load = el(`<button type="button" class="e3d-sec" id="e3d-p-load"><i class="fas fa-file-import"></i> Load .osm.pbf file…</button>`); load.addEventListener('click', openImportPage); host.appendChild(load);
+    host.appendChild(el(`<div class="e3d-note">${store.size ? '<b>' + store.size + '</b> HGT tile' + (store.size === 1 ? '' : 's') + ' give the ground its height.' : 'No HGT terrain is loaded, so the ground will be flat. Import HGT files in Settings > Imported data.'}</div>`));
     host.appendChild(el('<div class="static-heading">Terrain</div>'));
     const slider = (label, min, max, step, val, fmt, onch) => {
         const r = el(`<div class="e3d-row"><label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}" value="${val}"><output>${fmt(val)}</output></div>`), i = r.querySelector('input'), o = r.querySelector('output');
         i.addEventListener('input', () => { o.textContent = fmt(+i.value); onch(+i.value); }); host.appendChild(r);
+    };
+    const toggle = (label, sub, get, set) => {     // the app's own toggle row: switch, label, sub label
+        const r = el(`<div class="toggle-row${get() ? ' active' : ''}" role="switch" aria-checked="${!!get()}" tabindex="0"><div class="toggle-switch"></div><div class="toggle-label"><div class="toggle-label-main">${label}</div><div class="toggle-label-sub">${sub}</div></div></div>`);
+        const flip = () => { set(!get()); r.classList.toggle('active', !!get()); r.setAttribute('aria-checked', String(!!get())); };
+        r.addEventListener('click', flip); r.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } }); host.appendChild(r);
     };
     slider('Exaggeration', 1, 5, 0.1, P.exag, v => v.toFixed(1) + '×', v => { P.exag = v; W.ex = v; savePrefs(); placeAll(); });
     slider('Relief shading', 0, 1, 0.05, P.shade, v => Math.round(v * 100) + '%', v => { P.shade = v; savePrefs(); if (renderer) applyLights(); });
     slider('Detail', 200, 700, 20, 900 - P.detail, v => v >= 600 ? 'High' : v >= 400 ? 'Med' : 'Low', v => { P.detail = 900 - v; savePrefs(); dirty = true; });
     const im = el(`<div class="e3d-row"><label>Ground colour</label><select><option value="map">Map / imagery</option><option value="elev">Elevation colours</option><option value="plain">Plain relief</option></select></div>`);
     const sel = im.querySelector('select'); sel.value = P.imagery; sel.addEventListener('change', () => { P.imagery = sel.value; savePrefs(); nodes.forEach(n => { n.texEntry = null; if (n.mat) { n.mat.map = null; n.mat.vertexColors = true; n.mat.needsUpdate = true; } }); dirty = true; }); host.appendChild(im);
-    const haze = el(`<div class="toggle-row ${P.haze ? 'active' : ''}" role="switch" aria-checked="${P.haze}" tabindex="0"><div class="static-item-body"><div class="static-item-label">Distance haze</div><div class="static-item-desc">Fade the far terrain into the sky</div></div></div>`);
-    const hz = () => { P.haze = !P.haze; savePrefs(); haze.classList.toggle('active', P.haze); haze.setAttribute('aria-checked', P.haze); dirty = true; };
-    haze.addEventListener('click', hz); haze.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); hz(); } }); host.appendChild(haze);
+    toggle('Distance haze', 'Fade the far terrain into the sky', () => P.haze, v => { P.haze = v; savePrefs(); dirty = true; });
     host.appendChild(el('<div class="static-heading">Buildings</div>'));
-    host.appendChild(el(`<div class="e3d-note">${osm.count ? '<b>' + osm.count.toLocaleString() + '</b> buildings from ' + (osm.name || 'a stored file') + '.' : 'Load an OpenStreetMap extract (.osm.pbf, for example from Geofabrik or BBBike) to show 3D buildings. You can also drop the file on the map.'}</div>`));
-    const bt = el(`<div class="toggle-row ${P.buildings ? 'active' : ''}" role="switch" aria-checked="${P.buildings}" tabindex="0"><div class="static-item-body"><div class="static-item-label">Show buildings</div><div class="static-item-desc">Extruded from the footprints and heights in the file</div></div></div>`);
-    const bf = () => { P.buildings = !P.buildings; savePrefs(); bt.classList.toggle('active', P.buildings); bt.setAttribute('aria-checked', P.buildings); dirty = true; };
-    bt.addEventListener('click', bf); bt.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); bf(); } }); host.appendChild(bt);
+    host.appendChild(el(`<div class="e3d-note">${osm.count ? '<b>' + osm.count.toLocaleString() + '</b> buildings from ' + (osm.name || 'a stored file') + '. Go to or remove them in Settings > Imported data.' : 'Import an OpenStreetMap extract (.osm.pbf, for example from Geofabrik or BBBike) to show 3D buildings. You can also drop the file on the map.'}</div>`));
+    toggle('Show buildings', 'Extruded from the footprints and heights in the file', () => P.buildings, v => { P.buildings = v; savePrefs(); dirty = true; });
     slider('View distance', 500, 8000, 250, P.bRange, v => (v / 1000).toFixed(1) + ' km', v => { P.bRange = v; savePrefs(); dirty = true; });
     slider('Height scale', 0.5, 3, 0.1, P.bScale, v => v.toFixed(1) + '×', v => { P.bScale = v; savePrefs(); rebuildBuildingsSoon(); });
-    const load = el(`<button type="button" class="e3d-sec"><i class="fas fa-file-import"></i> Load .osm.pbf file…</button>`); load.addEventListener('click', () => osmInput.click()); host.appendChild(load);
-    if (osm.count) {
-        const fly = el(`<button type="button" class="e3d-sec"><i class="fas fa-location-crosshairs"></i> Fly to the buildings</button>`); fly.addEventListener('click', async () => { if (mode === 'off') await enter(); flyTo((osm.bbox.la0 + osm.bbox.la1) / 2, (osm.bbox.lo0 + osm.bbox.lo1) / 2, 2500); }); host.appendChild(fly);
-        const clr = el(`<button type="button" class="e3d-sec"><i class="fas fa-trash-can"></i> Remove the buildings</button>`); clr.addEventListener('click', () => { if (confirm('Remove the loaded buildings (also from this browser)?')) clearOsm(); }); host.appendChild(clr);
-    }
     host.appendChild(el('<div class="static-heading">Your places</div>'));
-    const pl = el(`<div class="toggle-row ${P.places ? 'active' : ''}" role="switch" aria-checked="${P.places}" tabindex="0"><div class="static-item-body"><div class="static-item-label">Show my places in 3D</div><div class="static-item-desc">Placemarks as pins, paths and polygon outlines draped on the ground (what is visible in the Places list)</div></div></div>`);
-    const plf = () => { P.places = !P.places; savePrefs(); pl.classList.toggle('active', P.places); pl.setAttribute('aria-checked', P.places); if (placeGroup) placeGroup.visible = mode === 'free' && P.places; dirty = true; };
-    pl.addEventListener('click', plf); pl.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); plf(); } }); host.appendChild(pl);
+    toggle('Show my places in 3D', 'Placemarks as pins, paths and polygon outlines draped on the ground (what is visible in the Places list)', () => P.places, v => { P.places = v; savePrefs(); if (placeGroup) placeGroup.visible = mode === 'free' && P.places; dirty = true; });
     host.appendChild(el(`<div class="e3d-note">${pinList.length + lineList.length ? '<b>' + pinList.length + '</b> pins and <b>' + lineList.length + '</b> lines shown.' : 'Nothing to show yet: add placemarks or paths on the map.'}</div>`));
     host.appendChild(el('<div class="static-heading">Controls</div>'));
     const pick = (label, key, list, def) => { const r = el(`<div class="e3d-row"><label>${label}</label><select>${list.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></div>`), s = r.querySelector('select'); s.value = C.PF[key] || def; s.addEventListener('change', () => { C.setPref(key, s.value); lastNeedle = -999; updateCompass(); }); host.appendChild(r); };
@@ -1411,7 +1542,6 @@ function renderPanel(host) {
     host.appendChild(el('<div class="static-heading">Moving around</div>'));
     host.appendChild(el(`<table class="e3d-help"><tr><td>Drag</td><td>Grab the ground and move it</td></tr><tr><td>Right-drag, Ctrl-drag</td><td>Turn and tilt around the view centre</td></tr><tr><td>Scroll, double-click</td><td>Zoom towards the pointer</td></tr><tr><td>Arrows</td><td>Move (Shift: turn and tilt)</td></tr><tr><td>+ / −, Home</td><td>Zoom, reset the view</td></tr><tr><td>Compass (2D)</td><td>Drag the ring to rotate the map, click for north</td></tr><tr><td>View cube, Orbit, Fly</td><td>The 3D controls (choose them above)</td></tr><tr><td>Touch</td><td>Drag, pinch, twist, two fingers up or down to tilt</td></tr></table>`));
     host.appendChild(el(`<div class="e3d-note">Easter eggs are switched off in 3D and while the map is rotated (they are flat, north-up drawings), except the Track Day race egg, which also runs in 3D.</div>`));
-    host.querySelector('#e3d-p-toggle').addEventListener('click', () => { if (mode === 'off') enter(); else leave(); });
 }
 function flyTo(lat, lng, range) {
     if (mode === 'flat') { if (!freeOrWarn()) return; }
@@ -1441,7 +1571,8 @@ const overlayApi = {
 window.Earth3D = {
     overlay: overlayApi,
     version: 1, enter: () => enter(), leave: () => leave(), toggle: () => (mode === 'off' ? enter() : leave()), isOn: () => mode !== 'off', mode: () => mode,
-    renderPanel, loadOsmFiles, flyTo, setHover, setBearing: d => setBearing(d), bearing: () => bearing,
+    renderPanel, loadOsmFiles, osmInfo: () => ({ count: osm.count, name: osm.name, bbox: osm.bbox ? Object.assign({}, osm.bbox) : null }), pickOsm: () => osmInput.click(),
+    flyToBuildings: async () => { if (!osm.bbox) return false; if (mode === 'off') await enter(); flyTo((osm.bbox.la0 + osm.bbox.la1) / 2, (osm.bbox.lo0 + osm.bbox.lo1) / 2, 2500); return true; }, removeOsm: () => clearOsm(), flyTo, setHover, setBearing: d => setBearing(d), bearing: () => bearing,
     debug: { hoverState: () => lineList.map(l => [l.userData.id, l.material.uniforms.uWidth.value]), cam, goal, P, osm, W, nodes, drawn: () => drawn, chunks, state: () => ({ mode, frameNo, times: dbgT, activeLoads, queue: buildQueue.length, tex: texCache.size, nodesDrawn: drawn.size }), scene: () => scene, camera: () => camera, three: () => THREE, groundLL, heightLL, pickCentre: () => { applyCameraFree(); return pickTerrain(rayAt(0, 0)); }, rayAt, pickTerrain, parseOsm, eggActive, eggsBlocked, stopEggs, syncPlaces, places: () => ({ pins: pinList.length, lines: lineList.length, shownPins: pinList.filter(p => p.shown).length }), pins: () => pinList, lines: () => lineList, base: () => base }
 };
 restoreOsm();

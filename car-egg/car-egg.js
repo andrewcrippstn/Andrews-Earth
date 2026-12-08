@@ -240,6 +240,7 @@
     }
 
     /* ---------- when to play ---------- */
+    const eggKilled = () => { try { return !!(window.EggSession && window.EggSession.isKilled('car')); } catch (e) { return false; } };   // killed with the stop hotkey: off until the window is closed
     const busyElsewhere = () => { try { return !!((window.SkyDogfight && window.SkyDogfight.isRunning && window.SkyDogfight.isRunning()) || (window.TrackDayEgg && window.TrackDayEgg.isRunning && window.TrackDayEgg.isRunning())); } catch (e) { return false; } };
     function clearTimer(id) { const t = timers.get(id); if (t) { clearTimeout(t.h); timers.delete(id); } }
     function arm(id, ms, tries) {
@@ -249,6 +250,7 @@
     }
     function attempt(id, tries) {
         timers.delete(id); status();
+        if (eggKilled()) return;
         const info = AEH.getRoute(id);
         if (!P.on || !info || info.source !== 'osrm' || !info.visible || !info.path || info.path.length < 2) return;   // gone, hidden, or not a road route any more
         if (document.hidden || busyElsewhere() || scene) { if (tries < 40) arm(id, 10000, tries + 1); return; }         // wait for a quiet moment
@@ -261,7 +263,7 @@
         clearTimer(info.id); if (scene && scene.id === info.id) stopScene();      // a change cancels the pending or running drive for that route
         if (info.source !== 'osrm' || !info.path || info.path.length < 2) { status(); return; }
         lastId = info.id;
-        if (P.on) arm(info.id, DELAY_MS, 0);
+        if (P.on && !eggKilled()) arm(info.id, DELAY_MS, 0);
     });
 
     /* ---------- panel (Alt+Shift+C) ---------- */
@@ -284,7 +286,7 @@
             if (scene && !scene.go) txt = 'Finding a crossing road\u2026';
             else if (scene) txt = 'Driving\u2026';
             else if (timers.size) { const due = Math.min(...Array.from(timers.values()).map(t => t.due)); txt = 'Next drive in ' + Math.max(0, Math.ceil((due - Date.now()) / 1000)) + ' s'; }
-            else txt = P.on ? 'Waiting for a route to be created or changed.' : 'Switched off.';
+            else txt = eggKilled() ? 'Off until you close this window.' : P.on ? 'Waiting for a route to be created or changed.' : 'Switched off.';
         }
         statEl.textContent = txt;
     }
@@ -304,6 +306,7 @@
     $('ce-play').addEventListener('click', () => {
         const info = lastId != null ? AEH.getRoute(lastId) : null;
         if (!info || info.source !== 'osrm' || !info.path || info.path.length < 2) { note = 'Create or change a road route first (Measure > Route).'; status(); return; }
+        if (eggKilled()) { note = 'Off until you close this window.'; status(); return; }
         note = ''; clearTimer(lastId); play(info);
     });
     window.addEventListener('keydown', (e) => {
@@ -326,8 +329,8 @@
         status(); return had;
     }
     window.CarEgg = {
-        version: 1, toggle, open, close, isOpen, stop: stopAll, die: dieAll, isDying: () => !!(scene && (scene.kill || scene.hurry)),
-        debug: { prefs: P, zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }), scene: () => scene, setDelay(ms) { DELAY_MS = +ms; }, pending: () => timers.size, play: (id) => { const i = AEH.getRoute(id); return i ? play(i) : false; } }
+        version: 1, toggle, open, close, isOpen, stop: stopAll, die: dieAll, isDying: () => !!(scene && (scene.kill || scene.hurry)), isRunning: () => !!scene, isKilled: eggKilled,
+        debug: { prefs: P, zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }), scene: () => scene, setDelay(ms) { DELAY_MS = +ms; }, delay: () => DELAY_MS, pending: () => timers.size, play: (id) => { const i = AEH.getRoute(id); return i ? play(i) : false; } }
     };
 })();
 

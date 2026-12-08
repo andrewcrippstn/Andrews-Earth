@@ -842,12 +842,21 @@ function setTracks(a) {
     });
     status();
 }
+async function finishTracks(r, name) {
+    r.forEach(t => { delete t.raw; }); stopRace(); srcName = name; setTracks(r); await saveTracks().catch(() => {});
+    note = ''; showToast(r.length ? r.length + ' race track' + (r.length > 1 ? 's' : '') + ' found in ' + name : 'No race tracks found in ' + name, 'fa-flag-checkered', { duration: 4000 });
+}
+// 1.20.1: the building reader (earth3d) collects the race track ways and their coordinates while it reads the file, and hands them over here ready for analyse(): the file is read once.
+async function onOsmWays(name, W) {
+    if (parsing) return; parsing = true; note = 'Looking for race tracks in ' + name + '\u2026'; status();
+    try { await finishTracks(W.length ? analyse(W) : [], name); } catch (e) { console.error(e); note = 'Could not read race tracks: ' + (e && e.message || e); }
+    parsing = false; status();
+}
 async function onOsmFile(f) {
     if (parsing) return; parsing = true; note = 'Looking for race tracks in ' + f.name + '\u2026'; status();
     try {
         const r = await processPBF(f, (p, t) => { note = 'Race tracks: ' + t + ' ' + Math.round(p) + '%'; status(); });
-        r.forEach(t => { delete t.raw; }); stopRace(); srcName = f.name; setTracks(r); await saveTracks().catch(() => {});
-        note = ''; showToast(r.length ? r.length + ' race track' + (r.length > 1 ? 's' : '') + ' found in ' + f.name : 'No race tracks found in ' + f.name, 'fa-flag-checkered', { duration: 4000 });
+        await finishTracks(r, f.name);
     } catch (e) { console.error(e); note = 'Could not read race tracks: ' + (e && e.message || e); }
     parsing = false; status();
 }
@@ -1047,7 +1056,7 @@ window.addEventListener('keydown', e => {
 }, true);
 
 window.TrackDayEgg = {
-    version: 1, toggle, open, close, isOpen, onOsmFile, stop: stopRace, die: stopRace, isDying: () => false, isRunning: () => !!act || activating,
+    version: 1, toggle, open, close, isOpen, onOsmFile, onOsmWays, stop: stopRace, die: stopRace, isDying: () => false, isRunning: () => !!act || activating,
     debug: { advance(sec) { if (!act) return; for (let t = 0; t < sec; t += 1 / 60) { race.t += 1 / 60; if (race.t > 0 && (!race.over || cars.some(c => c.mode === 'fin' && c.v > .05))) sim(1 / 60); } cars.forEach(c => place(c, 0)); }, prefs: P, tracks: () => tracks, setTracks, active: () => act, cars: () => cars, race: () => race, S: () => S, look, monitor, mppAtZoom, startRace, stopRace, scene2: () => scene2 }
 };
 restoreTracks();

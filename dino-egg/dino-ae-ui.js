@@ -203,14 +203,18 @@
               row.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); f(); } }); }
 
             // ---- panel: scene buttons, footer buttons, sliders ----
+            function eggSpawnNow(m) {   // a dinosaur killed with the stop hotkey stays away until the window is closed
+                if (DinoEgg.isKilled && DinoEgg.isKilled()) { showToast('The dinosaurs are off until you close this window', 'fa-dragon'); return; }
+                DinoEgg.spawn(m);
+            }
             function setEggScene(m, spawn) {
                 eggScene = m; eggStore.set('scene', m);
                 document.querySelectorAll('#egg-scenes .style-subtab').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
                 document.getElementById('egg-note').textContent = EGG_MODES[m] + ' Hover for names and a roar, press and hold to freeze one animal.';
-                if (eggStarted) { DinoEgg.set({ sceneType: m }); if (spawn) DinoEgg.spawn(m); }
+                if (eggStarted) { DinoEgg.set({ sceneType: m }); if (spawn) eggSpawnNow(m); }
             }
             document.getElementById('egg-scenes').addEventListener('click', (e) => { const b = e.target.closest('.style-subtab'); if (b) { setEggScene(b.dataset.mode, true); b.blur(); } });
-            document.getElementById('egg-trigger').addEventListener('click', () => { if (eggStarted) DinoEgg.spawn(eggScene); });
+            document.getElementById('egg-trigger').addEventListener('click', () => { if (eggStarted) eggSpawnNow(eggScene); });
             document.getElementById('egg-clear').addEventListener('click', () => { if (eggStarted) DinoEgg.clearRemains(); });
             document.getElementById('egg-pause').addEventListener('click', () => {
                 eggPaused = !eggPaused; if (eggStarted) DinoEgg.set({ paused: eggPaused });

@@ -17,7 +17,7 @@ def make_hgt(lat, lng, n=1201):
             h = 600 + 500 * math.sin(la * 40) * math.cos(lo * 35) + 300 * math.sin(la * 90 + lo * 70) + max(0, 700 - 2500 * abs(la - (lat + .5) - 0.2 * (lo - lng - .5)))
             out += struct.pack('>h', int(h))
     return bytes(out)
-def boot(p, width=1400, height=850, hgt=True, logs=None, eggs=False):
+def boot(p, width=1400, height=850, hgt=True, logs=None, eggs=False, guide=False, init_js=None):   # guide=False adds ?noguide (the 1.19.0 Get started list would otherwise open on a fresh browser)
     b = p.chromium.launch(args=['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'])
     ctx = b.new_context(viewport={'width': width, 'height': height}); pg = ctx.new_page()
     errs = [] if logs is None else logs
@@ -36,7 +36,8 @@ def boot(p, width=1400, height=850, hgt=True, logs=None, eggs=False):
         if u.startswith('http') and not u.startswith('http://localhost') and 'file:' not in u: return r.abort()
         r.continue_()
     pg.route('**/*', route)
-    pg.goto('file://' + PAGE + '?skipintro' + ('' if eggs else '&egg=0')); pg.wait_for_function('window.Earth3D!==undefined', timeout=20000)
+    if init_js: ctx.add_init_script(init_js)
+    pg.goto('file://' + PAGE + '?skipintro' + ('' if eggs else '&egg=0') + ('' if guide else '&noguide')); pg.wait_for_function('window.Earth3D!==undefined', timeout=20000)
     if hgt:
         os.makedirs('/tmp/hgt', exist_ok=True)
         for k, (la, lo) in {'S43E146': (-43, 146), 'S42E146': (-42, 146)}.items():

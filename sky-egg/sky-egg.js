@@ -1006,8 +1006,10 @@
         glowEl.style.left = R.x0 + 'px'; glowEl.style.top = R.y0 + 'px'; glowEl.style.width = (R.x1 - R.x0) + 'px'; glowEl.style.height = (R.y1 - R.y0) + 'px';
         glowEl.classList.remove('on'); void glowEl.offsetWidth; glowEl.classList.add('on');
     }
+    const eggKilled = () => { try { return !!(window.EggSession && window.EggSession.isKilled('sky')); } catch (e) { return false; } };   // killed with the stop hotkey: off until the window is closed
     function startScene(manual) {
         if (S.running) return false;
+        if (eggKilled()) { if (manual) showToast('Dogfights are off until you close this window', 'fa-plane'); return false; }
         const v = makeView(performance.now()), R = v.rect, W = R.x1 - R.x0, H = R.y1 - R.y0;
         if (W < 260 || H < 200) { if (manual) showToast('The visible map is too small for a dogfight', 'fa-plane'); return false; }
         const cx = (R.x0 + R.x1) / 2, cy = (R.y0 + R.y1) / 2, ll = map.containerPointToLatLng([cx, cy]);
@@ -1255,7 +1257,7 @@
     };
     function tick() {
         const why = skyBlockReason(blockCtx());
-        if (why === null) startScene(false);
+        if (why === null && !eggKilled()) startScene(false);
         updateStatus(performance.now(), false);
     }
     setInterval(tick, 500);

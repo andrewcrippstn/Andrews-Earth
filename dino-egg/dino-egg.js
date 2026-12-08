@@ -1799,8 +1799,10 @@ function announce(side,type){
   if(opts.onAnnounce)opts.onAnnounce(msg,type,side);
 }
 
+/* Killed with the stop hotkey: the host (window.EggSession) keeps this egg away until the browser window is closed. */
+function eggKilled(){try{return !!(window.EggSession&&window.EggSession.isKilled('dino'));}catch(e){return false;}}
 function spawnScene(type){
-  if(!spritesReady||!host)return false;
+  if(!spritesReady||!host||eggKilled())return false;
   if(!type||type==='random')type=pickAutoType();
   const vb=viewBox();
   if(vb.W<220||vb.H<220)return false;   // the visible part of the map (not covered by panels) is too small for a scene
@@ -1907,7 +1909,7 @@ function frame(now){
     for(const sc of scenes)updParticles(sc,dt);
   }
   /* the trigger: easter egg enabled, zoomed in far enough, user has paused on a spot, nothing running */
-  if(autoOn&&!scenes.length&&spritesReady&&!document.hidden&&!pointerDown&&!view.anim&&host.getZoom()>=zoomTrigger&&
+  if(autoOn&&!scenes.length&&spritesReady&&!eggKilled()&&!document.hidden&&!pointerDown&&!view.anim&&host.getZoom()>=zoomTrigger&&
      now-lastActivity>IDLE_MS&&now-lastSceneEnd>2500){if(spawnScene(sceneType)===false)lastSceneEnd=now;}   // false = nowhere to put a scene right now; retry in a few seconds
   /* idle = nothing to draw. The loop then only wakes ~5x a second to watch for the trigger, so the egg costs the app almost nothing. */
   const idle=!scenes.length&&!decals.length;
@@ -1976,7 +1978,7 @@ function set(o){
 }
 return {
   init,destroy,set,touch,resize:resizeCanvas,
-  spawn:spawnScene,clear:()=>clearScenes(true),dieAll,isDying:()=>scenes.length>0&&scenes.every(sc=>sc.dying||sc.ended),clearRemains:()=>clearDecals(),
+  spawn:spawnScene,clear:()=>clearScenes(true),dieAll,isDying:()=>scenes.length>0&&scenes.every(sc=>sc.dying||sc.ended),isKilled:eggKilled,clearRemains:()=>clearDecals(),
   scenes:()=>scenes,actors:()=>{const r=[];for(const sc of scenes)for(const a of sc.actors)if(!a.gone)r.push(a);return r;},
   latLngOf:a=>a.sc.toLatLng(a.x,a.y),
   notice,describe,roleOf,spriteSrc,highlight:a=>{highlight=a;},isHeld:a=>held===a,

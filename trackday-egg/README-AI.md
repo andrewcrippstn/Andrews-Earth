@@ -15,3 +15,7 @@ index.html: loader `loadTrackDay`, `eggsInstalled`, `eggStopAll` (+ quips), pale
 
 ## Debug (console)
 `TrackDayEgg.debug`: `tracks()`, `setTracks([...])`, `active()`, `cars()`, `race()`, `look(track)`, `advance(seconds)` (fast-forward the sim), `startRace(track)`, `stopRace()`.
+
+1.18.0: `eggStopAll` (Alt+Shift+A) no longer stops the race and the race quips were removed; with only the race on screen the hotkey shows EGG_QUIP_RACE. The race is not in EggSession (it cannot be killed or blocked for the session).
+
+1.20.1: `onOsmWays(name, W)` is new. earth3d's building reader collects the race track ways (same rule as `isTrack` here) and their coordinates in its own passes and passes `[{p:[[id,lon,lat]...], t:{all tags}}]`, which goes straight to `analyse()`; `onOsmFile(f)` (this file's own reader) is only the fallback when an older earth3d is installed. Both end in `finishTracks`.

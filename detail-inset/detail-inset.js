@@ -53,6 +53,9 @@ css.textContent = `
 #dt-panel .dt-help{font-size:.72rem;color:var(--text-2,#666);line-height:1.45;padding:10px 4px 4px}
 #dt-panel .dt-reset{margin-top:8px;padding:8px 12px;border:1px solid var(--border,#ccc);background:var(--surface,#fff);color:var(--text,#222);border-radius:9px;cursor:pointer}
 #dt-panel .dt-reset:hover{background:var(--surface-2,#f1f1f1)}
+#dt-panel .dt-btns{display:flex;gap:8px;flex-wrap:wrap}
+#dt-panel .dt-del{color:#c92525;border-color:#c92525}
+#dt-panel .dt-del:hover{background:#c92525;color:#fff}
 `;
 document.head.appendChild(css);
 const connPane = map.createPane('dtConn'); connPane.style.zIndex = 350; connPane.style.pointerEvents = 'none';
@@ -372,10 +375,12 @@ ${row('Arrowheads', chk('arrows', d.arrows))}
 ${row('After a zoom', '<select data-k="effect"><option value="grow">Grow out + fade</option><option value="growin">Grow in from the box</option><option value="fade">Fade only</option><option value="none">None</option></select>')}
 ${row('Joining line', chk('joinLine', d.joinLine))}
 <div class="dt-help">Resize the rectangle from its 8 handles and the box from any edge or corner; the other follows. The enlarged map shows the same base map and the same places as the main map.</div>
-<button type="button" class="dt-reset" id="dt-reset">Reset</button>`;
+<div class="dt-btns"><button type="button" class="dt-reset" id="dt-reset">Reset</button>${AEH.deleteDetail ? '<button type="button" class="dt-reset dt-del" id="dt-del"><i class="fas fa-trash"></i> Delete detail</button>' : ''}</div>`;
     panel.querySelector('[data-k=conn]').value = d.conn; panel.querySelector('[data-k=effect]').value = d.effect;
     panel.querySelector('#dt-hide').onclick = () => { mapAreaEl.classList.remove('dt-panel-open'); setTimeout(() => insts.forEach(i => { if (i.box) { i.dm.invalidateSize({ pan: false }); i.schedule(); } }), 50); };
-    panel.querySelector('#dt-reset').onclick = () => { const l = d.letter, bx = d.box; inst.captureMag(); Object.assign(d, DEF, { letter: l, box: bx }); delete d.hdrText; delete d.rectHdrText; n.meta.color = '#c92525'; n.meta.lineThickness = 3; inst.restyle(); inst.applyBox(); inst.schedule(); inst.save(); renderPanel(); };
+    const delB = panel.querySelector('#dt-del');
+    if (delB) delB.onclick = async () => { const ok = await AEH.deleteDetail(n.id); if (ok) { syncInstances(); select(null); } };
+    panel.querySelector('#dt-reset').onclick =() => { const l = d.letter, bx = d.box; inst.captureMag(); Object.assign(d, DEF, { letter: l, box: bx }); delete d.hdrText; delete d.rectHdrText; n.meta.color = '#c92525'; n.meta.lineThickness = 3; inst.restyle(); inst.applyBox(); inst.schedule(); inst.save(); renderPanel(); };
     panel.oninput = panel.onchange = e => {
         const el = e.target, k = el.dataset && el.dataset.k; if (!k) return; const v = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value;
         inst.captureMag();

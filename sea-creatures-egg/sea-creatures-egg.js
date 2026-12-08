@@ -79,7 +79,7 @@
     }
     function roll(what) {                                                                    // what: 'brd' | 'pe' | undefined (both)
         if (!what || what === 'brd') RES.brd = pick(BRD_POOL);
-        if (!what || what === 'pe') { const ok = PE_POOL.filter(k => PXA.edges[k]); RES.pe = ok.length ? pick(ok) : 'none'; }   // no assets: nothing valid to pick, so no sheet
+        if (!what || what === 'pe') { const ok = PE_POOL.filter(k => PXA.edges[k]); RES.pe = ok.length ? pick(ok) : pick(['deckled', 'frayed', 'burnt']); }   // no assets file: the drawn edges (the surface is the plain colour) so there is still a sheet on a surface
     }
 
     /* ------------------------------------------------------------------ the frame (border + paper), ported from tasmania-map.html ------------------------------------------------------------------ */
@@ -90,27 +90,41 @@
         + '.sc-panel .sc-f{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}.sc-panel .sc-f>span{font-size:.72rem;color:var(--text-2)}.sc-panel .sc-f select,.sc-panel .sc-f input[type=number],.sc-panel .sc-f input[type=color]{width:100%;box-sizing:border-box}'
         + '.sc-panel .sc-row{display:flex;gap:8px}.sc-panel .sc-row>.sc-f,.sc-panel .sc-row>div{flex:1;min-width:0}.sc-panel .sc-chk{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:.78rem;color:var(--text);cursor:pointer}'
         + '.sc-panel .sc-hint{font-size:.66rem;color:var(--text-3);margin:-4px 0 10px}.sc-panel details{margin-bottom:10px}.sc-panel summary{cursor:pointer;font-size:.72rem;color:var(--text-2);margin-bottom:6px}'
-        + '.sc-panel .editor-panel-footer .btn{padding:8px 10px;font-size:.78rem}';
+        + '.sc-panel .editor-panel-footer .btn{padding:8px 10px;font-size:.78rem}'
+        + '.leaflet-container.sc-hold .leaflet-tile-pane{opacity:0}.leaflet-container.sc-hold-t .leaflet-tile-pane{transition:opacity .6s ease}';
     document.head.appendChild(css);
     const fr = document.createElement('div'); fr.id = 'sc-frame'; mapEl.appendChild(fr);
     const INK = '#3b2a1a', PAPER = '#e6d5a8', BW = { none: 0, double: 20, chequer: 26, graduated: 38, rope: 24, ornate: 34, eng: 40 };
     const blocked = () => { try { return !!(window.Earth3D && window.Earth3D.mode && window.Earth3D.mode() === 'free'); } catch (e) { return false; } };   // free 3D: Leaflet is hidden
     const wantOn = () => S.on && !blocked() && map.getZoom() <= S.maxZ;
+    /* The map tiles stay invisible (they still load, the ocean colour is measured from them) until the old-map look is complete: the fill to the ocean colour, the border and the cherubs and
+       sea monsters. Only at start-up, and only if the egg is going to draw at the start zoom. Safety: revealed after 12 s whatever happens (slow or blocked tile server, missing assets). */
+    let holdOn = false, holdTimer = 0, ocDone = false, chDone = false, fadePend = 0;
+    function holdStart() { if (!wantOn()) return; holdOn = true; mapEl.classList.add('sc-hold', 'sc-hold-t'); holdTimer = setTimeout(holdRelease, 12000); }
+    function holdRelease() { if (!holdOn) return; holdOn = false; clearTimeout(holdTimer); mapEl.classList.remove('sc-hold'); setTimeout(() => mapEl.classList.remove('sc-hold-t'), 800); }
+    function holdCheck() {
+        if (!holdOn || !READY) return;
+        if (!ASSETS_OK || !wantOn()) return holdRelease();                                       // nothing will be drawn: show the map now
+        if (ocDone && chDone && fadePend === 0) holdRelease();
+    }
     let READY = false;                                                                        // set once the assets are in and the random choices are made, so nothing flashes first
     function cfg() {                                                                          // the settings as drawFrame() reads them (Random already resolved)
         if (!READY || !wantOn()) return null;
         return { brd: S.brd === 'random' ? RES.brd : S.brd, pe: S.pe === 'random' ? RES.pe : S.pe, ps: S.ps, eg: S.eg, rough: +S.rough || 1, sh: S.sh, cr: S.cr, stn: S.stn, cu: S.cu, z0: +S.z0 || 0, z1: S.z1 === '' ? 99 : (+S.z1 || 0), sf: S.sf, col: S.col };
     }
+    /* One scale for the whole frame (border, paper margin, edge strips, shadows, curl, stroke widths; the cherubs and images are placed in map units so they follow the map). u = paper width in
+       px / UREF, so every part keeps the same size RELATIVE to the map at any zoom. UREF 700 keeps the look at the start zoom (6) as it was; UMIN only stops the scale reaching zero; HAIR keeps hairlines visible. */
+    const UREF = 700, UMIN = .08, HAIR = .35;
     let frT = 0; const qFrame = () => { if (!frT) frT = requestAnimationFrame(() => { frT = 0; drawFrame(); }); };
 function drawFrame(){
   const CF=cfg(); if(!CF){fr.innerHTML='';return}
   const st=CF.brd, pe=CF.pe, sheet=pe!=='none', el=map.getContainer(), W=el.clientWidth, H=el.clientHeight;
   if(!BW[st]&&!sheet){fr.innerHTML='';return}
   const a0=map.latLngToContainerPoint([REG.lat1,REG.lon0]), a1=map.latLngToContainerPoint([REG.lat0,REG.lon1]);
-  const u=clamp((a1.x-a0.x)/1000,.7,3), B=BW[st]*u, X0=a0.x-B, Y0=a0.y-B, w=a1.x-a0.x+2*B, h=a1.y-a0.y+2*B;
+  const u=clamp((a1.x-a0.x)/UREF,UMIN,3), B=BW[st]*u, X0=a0.x-B, Y0=a0.y-B, w=a1.x-a0.x+2*B, h=a1.y-a0.y+2*B;
   const M=sheet?Math.max(22*u,B*.9):0;
   if(X0-M>W||Y0-M>H||X0+w+M<0||Y0+h+M<0||(a0.x<-30*u&&a0.y<-30*u&&a1.x>W+30*u&&a1.y>H+30*u)){fr.innerHTML='';return}   // off screen, or the whole view is inside the paper: nothing to draw
-  const R=(x,y,ww,hh,a)=>`<rect x="${x}" y="${y}" width="${ww}" height="${hh}" ${a}/>`, sw=n=>(n*Math.max(.8,u)).toFixed(2), F=`fill="${INK}"`;
+  const R=(x,y,ww,hh,a)=>`<rect x="${x}" y="${y}" width="${ww}" height="${hh}" ${a}/>`, sw=n=>(n*Math.max(HAIR,u)).toFixed(2), F=`fill="${INK}"`;
   const ln=(i,n)=>R(i,i,w-2*i,h-2*i,`fill="none" stroke="${INK}" stroke-width="${sw(n)}"`);
   const eng=st==='eng', pf=(eng&&BDA.paper.b)?'url(#pp)':PAPER; let ctrE=''; let defs=eng&&!sheet&&BDA.paper.b?`<pattern id="pp" patternUnits="userSpaceOnUse" width="${300*u}" height="${300*u}"><image href="${BDA.paper.b}" width="${300*u}" height="${300*u}"/></pattern>`:'';
   let s=B>0?((sheet?'':`<path fill="${pf}" fill-rule="evenodd" d="M0 0H${w}V${h}H0ZM${B} ${B}V${h-B}H${w-B}V${B}Z"/>`)+ln(B*.06,2)+ln(B,2)):'';
@@ -119,8 +133,8 @@ function drawFrame(){
   if(st==='chequer'||st==='rope'||st==='ornate') s+=ln(a,1)+ln(b,1);
   if(st==='chequer'){ for(let x=a,k=0;x<w-a;x+=q,k++) if(k%2==0){const ww=Math.min(q,w-a-x);s+=R(x,a,ww,q,F)+R(x,h-b,ww,q,F)}
     for(let y=a+q,k=1;y<h-a-q;y+=q,k++) if(k%2==0){const hh=Math.min(q,h-a-q-y);s+=R(a,y,q,hh,F)+R(w-b,y,q,hh,F)} }
-  if(st==='rope'){ const p=7*u; let d=''; for(let x=a;x<w-a;x+=p) d+=`M${x} ${b}L${x+p*.7} ${a}M${x} ${h-a}L${x+p*.7} ${h-b}`; for(let y=a;y<h-a;y+=p) d+=`M${a} ${y+p*.7}L${b} ${y}M${w-b} ${y+p*.7}L${w-a} ${y}`; s+=`<path d="${d}" stroke="${INK}" stroke-width="${sw(2.2)}" fill="none" opacity=".85"/>`; }
-  if(st==='ornate'){ const m=B/2, r=5*u, p=22*u; let d=''; const dm=(x,y)=>`M${x} ${y-r}L${x+r} ${y}L${x} ${y+r}L${x-r} ${y}Z`;
+  if(st==='rope'){ const p=Math.max(3,7*u); let d=''; for(let x=a;x<w-a;x+=p) d+=`M${x} ${b}L${x+p*.7} ${a}M${x} ${h-a}L${x+p*.7} ${h-b}`; for(let y=a;y<h-a;y+=p) d+=`M${a} ${y+p*.7}L${b} ${y}M${w-b} ${y+p*.7}L${w-a} ${y}`; s+=`<path d="${d}" stroke="${INK}" stroke-width="${sw(2.2)}" fill="none" opacity=".85"/>`; }
+  if(st==='ornate'){ const m=B/2, p=Math.max(7,22*u), r=Math.min(5*u,p*.23); let d=''; const dm=(x,y)=>`M${x} ${y-r}L${x+r} ${y}L${x} ${y+r}L${x-r} ${y}Z`;
     for(let x=B+p/2;x<w-B;x+=p) d+=dm(x,m)+dm(x,h-m); for(let y=B+p/2;y<h-B;y+=p) d+=dm(m,y)+dm(w-m,y);
     s+=`<path d="${d}" ${F}/><path d="M${B} ${m}H${w-B}M${B} ${h-m}H${w-B}M${m} ${B}V${h-B}M${w-m} ${B}V${h-B}" stroke="${INK}" stroke-width=".8"/>`; }
   if(st==='graduated'){ const cLat=(REG.lat0+REG.lat1)/2, cLng=(REG.lon0+REG.lon1)/2, px=lon=>map.latLngToContainerPoint([cLat,lon]).x-X0, py=lat=>map.latLngToContainerPoint([lat,cLng]).y-Y0, t=.25, i0=B*.12, i1=B*.30, fs=Math.min(11*u,B*.3);
@@ -167,7 +181,7 @@ function drawFrame(){
     if(fxOn&&CF.sh) pre+=`<g transform="translate(${4*u} ${6*u})" stroke-linejoin="round"><path d="${Ds}" fill="#000" fill-opacity=".12"/>`+[8,16,28,44].map(k=>`<path d="${Ds}" fill="none" stroke="#000" stroke-opacity=".045" stroke-width="${k*u}"/>`).join('')+`</g>`;
     if(pe==='ripped') pre+=`<path d="${edge(9,amp*1.05,2.8*u).d}" fill="#f6eed8" stroke="rgba(90,60,25,.3)" stroke-width=".8"/>`;
     if(pe==='frayed'){ let d=''; E.pts.forEach((p,i)=>{ const n=E.nr[i], a=(hv(i*1.7)-.5)*1.1, c=Math.cos(a), sn=Math.sin(a), l=(1.5+4*hv(i*3.3))*u*rough, ex=n[0]*c-n[1]*sn, ey=n[0]*sn+n[1]*c; d+=`M${(p[0]-n[0]*u).toFixed(1)} ${(p[1]-n[1]*u).toFixed(1)}L${(p[0]+ex*l).toFixed(1)} ${(p[1]+ey*l).toFixed(1)}`; });
-      pre+=`<path d="${d}" stroke="#d8c79d" stroke-width="${.8*Math.max(.8,u)}" stroke-opacity=".9" fill="none"/>`; }
+      pre+=`<path d="${d}" stroke="#d8c79d" stroke-width="${.8*Math.max(HAIR,u)}" stroke-opacity=".9" fill="none"/>`; }
     body+=`<path fill="${fill}" fill-rule="evenodd" d="${D}${hole}"/>`;
     if(photo){   // photographic edge strips, mirrored end to end, mitred at the corners
       const q=(x,y)=>x+' '+y, po=[`${q(SX0-Eo,SY0-Eo)}L${q(SX1+Eo,SY0-Eo)}L${q(SX1-Tio,SY0+Tio)}L${q(SX0+Tio,SY0+Tio)}`,`${q(SX1+Eo,SY0-Eo)}L${q(SX1+Eo,SY1+Eo)}L${q(SX1-Tio,SY1-Tio)}L${q(SX1-Tio,SY0+Tio)}`,`${q(SX1+Eo,SY1+Eo)}L${q(SX0-Eo,SY1+Eo)}L${q(SX0+Tio,SY1-Tio)}L${q(SX1-Tio,SY1-Tio)}`,`${q(SX0-Eo,SY1+Eo)}L${q(SX0-Eo,SY0-Eo)}L${q(SX0+Tio,SY0+Tio)}L${q(SX0+Tio,SY1-Tio)}`];
@@ -366,7 +380,8 @@ function decodeWater(buf){            // minimal Mapbox-vector-tile reader: retu
         if (!got) return null;
         try { return g.getImageData(0, 0, Wi, Hi); } catch (e) { return null; }              // tainted canvas: the tiles don't allow reading
     }
-    async function buildFade() {
+    async function buildFade() { fadePend++; try { await buildFade0(); } finally { fadePend--; holdCheck(); } }
+    async function buildFade0() {
         const my = ++fadeTok; fadeKey = baseKey();
         const sw = EXT_SW, ne = EXT_NE, Wi = 480, s = Wi / (ne.x - sw.x), Hi = Math.round((ne.y - sw.y) * s), strength = +S.str || 1;
         let tp = null; try { tp = AEH.getBaseTiles ? AEH.getBaseTiles() : null; } catch (e) {}
@@ -430,7 +445,14 @@ function decodeWater(buf){            // minimal Mapbox-vector-tile reader: retu
         sg.clearRect(hx0, hy0, hx1 - hx0, hy1 - hy0);
         fadeLayers.clearLayers();                                                               // a solid ocean-colour sheet over the paper area, with the edge-colour ring over it; the real imagery shows through the middle
         fadeLayers.addLayer(L.imageOverlay(sc.toDataURL(), L.latLngBounds([REG.lat0, REG.lon0], [REG.lat1, REG.lon1]), { pane: 'sceggFade', interactive: false, zIndex: 1, className: 'scegg-fade' }));
-        fadeLayers.addLayer(L.imageOverlay(cv.toDataURL(), L.latLngBounds(SM.unproject(L.point(sw.x - G / s, sw.y - G / s)), SM.unproject(L.point(ne.x + G / s, ne.y + G / s))), { pane: 'sceggFade', interactive: false, zIndex: 2, className: 'scegg-fade' }));
+        // the edge-colour ring reaches far past the paper area: crop it to the paper area so the fill stops exactly at the frame, whether or not the paper and surface (assets file) are there to cover it
+        const gx0 = sw.x - G / s, gx1 = ne.x + G / s, gy0 = sw.y - G / s, gy1 = ne.y + G / s;
+        const ix0 = Math.max(0, Math.ceil((Math.max(gx0, rsw.x) - gx0) * s)), ix1 = Math.min(W, Math.floor((Math.min(gx1, rne.x) - gx0) * s));
+        const iy0 = Math.max(0, Math.ceil((gy1 - Math.min(gy1, rne.y)) * s)), iy1 = Math.min(H, Math.floor((gy1 - Math.max(gy0, rsw.y)) * s));
+        if (ix1 > ix0 && iy1 > iy0) {
+            const rc = document.createElement('canvas'); rc.width = ix1 - ix0; rc.height = iy1 - iy0; rc.getContext('2d').drawImage(cv, ix0, iy0, rc.width, rc.height, 0, 0, rc.width, rc.height);
+            fadeLayers.addLayer(L.imageOverlay(rc.toDataURL(), L.latLngBounds(SM.unproject(L.point(gx0 + ix0 / s, gy1 - iy1 / s)), SM.unproject(L.point(gx0 + ix1 / s, gy1 - iy0 / s))), { pane: 'sceggFade', interactive: false, zIndex: 2, className: 'scegg-fade' }));
+        }
         syncLayers(); syncUI();
     }
 
@@ -501,9 +523,10 @@ function onLand(n,u,v,w,flip){            // true if any visible part of the ima
         if (on && !ocStarted) startOcean();
         if (on && baseKey() !== fadeKey) buildFade();                                          // first time, or the basemap has changed
         if (on && wasOn === false) placeCherubs();                                            // coming back from "zoomed in"
-        wasOn = on; syncLayers(); updZA(); drawFrame();
+        wasOn = on; syncLayers(); updZA(); drawFrame(); holdCheck();
     }
-    async function startOcean() {
+    async function startOcean() { if (ocStarted || !ASSETS_OK) return; try { await startOcean0(); } finally { ocDone = true; holdCheck(); } }
+    async function startOcean0() {
         if (ocStarted || !ASSETS_OK) return; ocStarted = true;
         try { await buildOcean(); } catch (e) { ocStarted = false; return; }
         if (!OC.tiles && !OC.cached) showToast('Mythical sea creatures map: could not load the OpenFreeMap tiles, using an approximate ocean', 'fa-map');
@@ -604,9 +627,11 @@ function onLand(n,u,v,w,flip){            // true if any visible part of the ima
         debug: { S, RES, cfg, oceanRGB: () => OCEAN_RGB, fadeCount: () => fadeLayers.getLayers().length, fadeInfo: () => FADE_INFO, ocean: () => OC, items: () => ITEMS, cherubs: () => chsPos(), active: wantOn, assets: () => ASSETS_OK, draw: drawFrame, sync, frame: fr } };
 
     /* ------------------------------------------------------------------ start ------------------------------------------------------------------ */
+    holdStart();
     loadAssets().then(async () => {
         prepAssets(); fillEngSelects(); roll(); if (ASSETS_OK) chShuffle(); READY = true;
         if (S.brd === 'eng' && !BDA.strips[S.eg[0]]) S.eg = [Object.keys(BDA.strips)[0] || '', '', ''];
-        setPal(); syncUI(); sync(); await placeCherubs(); sync();
+        if (!ASSETS_OK) showToast('Mythical sea creatures map: sea-creatures-assets.js was not found next to the page, so the paper edge, leather and cherubs are drawn plainly and there are no sea monsters', 'fa-map', { duration: 7000 });
+        setPal(); syncUI(); sync(); await placeCherubs(); chDone = true; sync(); holdCheck();
     });
 })();
