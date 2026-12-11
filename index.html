@@ -1526,6 +1526,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 showMapLabels: true,            // labels are always on; each item has its own Label switch
                 showWater: false,               // Settings > Map display: draw the stored OpenFreeMap water data on the map (to check it was sourced correctly)
                 eggListKey: { code: 'KeyE', alt: true, shift: true, ctrl: false, meta: false },   // Settings > Map display > Easter eggs: the ONE hotkey that opens the Easter eggs list in the properties panel
+                eggCamKey: { code: 'KeyV', alt: true, shift: true, ctrl: false, meta: false },   // Settings > Map display > Easter eggs: switches the egg camera (select and track egg objects) on and off
                 eggStopKey: { code: 'KeyA', alt: true, shift: true, ctrl: false, meta: false },   // Settings > Map display > Easter eggs: hotkey that stops every running easter egg
                 mapLabelSize: 12,
                 mapLabelOffsetX: 10,
@@ -3954,7 +3955,25 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
             let _labelRaf = 0, _labelCapNoted = false;
             function updateMapLabels() {
                 if (_labelRaf) return;
-                _labelRaf = requestAnimationFrame(() => { _labelRaf = 0; drawMapLabelsNow(); });
+                _labelRaf = requestAnimationFrame(() => { _labelRaf = 0; drawMapLabelsNow(); drawEndLabelsNow(); });
+            }
+            // Optional labels at the two ends of a path (Properties > "Label the ends"). Their own switch: not tied to the item's Label flag or to the global show / hide labels (the middle label stays the default).
+            let endLabelGroup = null; const endLabelList = [];
+            function drawEndLabelsNow() {
+                endLabelList.length = 0; const cand = [];
+                (function walk(nodes) { for (const n of nodes) { if (n.visible === false) continue; if (n.meta && n.meta.endLabels && (((n.type === 'path' || n.type === 'measure') && n.meta.points && n.meta.points.length > 1) || (n.type === 'los' && n.meta.lat != null && n.meta.persistedP2P && n.meta.persistedP2P.lat != null))) cand.push(n); if (n.children) walk(n.children); } })(treeNodes);
+                if (!cand.length) { if (endLabelGroup) { map.removeLayer(endLabelGroup); endLabelGroup = null; } return; }
+                if (!endLabelGroup) endLabelGroup = L.featureGroup().addTo(map); endLabelGroup.clearLayers();
+                const cfg = mapLabelCfg(); ensureLabelFont(cfg.font); const b = map.getBounds().pad(0.15);
+                for (const n of cand.slice(0, 300)) {
+                    const lk = n.type === 'los', pts = n.meta.points, ends = lk ? [[[n.meta.lat, n.meta.lng], ' (local)'], [[n.meta.persistedP2P.lat, n.meta.persistedP2P.lng], ' (remote)']] : [[pts[0], ''], [pts[pts.length - 1], '']], nm = labelTextFor(n), col = n.meta.color || '#4d7c0f';
+                    for (const [q, suf] of ends) {
+                        const lat = Array.isArray(q) ? q[0] : q.lat, lng = Array.isArray(q) ? q[1] : q.lng; if (!b.contains([lat, lng])) continue;
+                        const inner = `<div style="position:relative;width:0;height:0;overflow:visible;">${buildMapLabelHtml(nm + suf, '', col, cfg, false, false)}</div>`;
+                        const icon = L.divIcon({ className: '', html: inner, iconSize: [0, 0], iconAnchor: [0, 0] });
+                        endLabelGroup.addLayer(L.marker([lat, lng], { icon, interactive: false, zIndexOffset: 400, keyboard: false })); endLabelList.push({ lat, lng, icon });
+                    }
+                }
             }
             function clearMapLabels() {
                 if (mapLabelGroup) { map.removeLayer(mapLabelGroup); mapLabelGroup = null; }
@@ -4016,7 +4035,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 labelCache.forEach((ent, id) => { if (!keep.has(id)) { mapLabelGroup.removeLayer(ent.marker); labelCache.delete(id); } });
                 scheduleCallouts();
             }
-            map.on('moveend', () => { if (FLAGS.showMapLabels) updateMapLabels(); });
+            map.on('moveend', () => { updateMapLabels(); });
 
             // ==================== MAP LABEL CALLOUTS ====================
             // Screen-space greedy placement so marker labels do not draw over each other or over marker icons. The maths is pure (tested in Node).
@@ -6928,6 +6947,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                         box.appendChild(settingsHeading('Easter eggs'));
                         box.appendChild(eggKeyRow({ label: 'Easter egg settings hotkey', desc: 'Opens the Easter eggs list in the properties panel (Dino Tracker, Dogfight, Cars, Mythical Sea Creatures Map); pick an egg there to see its settings. Press it again to close. Click the box, then press the keys you want (Alt, Ctrl or Cmd plus another key). Esc cancels.',
                             def: EGG_LIST_KEY_DEFAULT, get: eggListKey, set: (k) => { FLAGS.eggListKey = k; saveFlags(); }, other: eggStopKey, otherName: 'the Stop all Easter eggs hotkey', rerender: rerenderSettings }));
+                        box.appendChild(eggKeyRow({ label: 'Egg camera hotkey', desc: 'Switches the egg camera on and off: while it is on, click a plane, dinosaur or car to select it (a ring follows it) and pick a camera (Follow, Chase, Cinematic, Top-down, Overview, Free) to track it. ] and [ step through the objects, C changes camera. Click the box, then press the keys you want. Esc cancels.',
+                            def: EGG_CAM_KEY_DEFAULT, get: eggCamKey, set: (k) => { FLAGS.eggCamKey = k; saveFlags(); }, other: eggStopKey, otherName: 'the Stop all Easter eggs hotkey', rerender: rerenderSettings }));
                         { const r = document.createElement('div'); r.className = 'static-item'; r.style.cursor = 'default';
                           r.innerHTML = '<div class="static-item-icon"><i class="fas fa-keyboard"></i></div><div class="static-item-body"><div class="static-item-label">Stop all Easter eggs hotkey</div><div class="static-item-desc">Kills the easter egg on screen and keeps that kind away until you close this window; the others keep showing, and the Track Day cars cannot be killed. Click the box, then press the keys you want. It needs Alt, Ctrl or Cmd plus another key. Esc cancels. Some combinations are taken by the browser or Windows before the page sees them; those are refused with a reason.</div><div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn btn-secondary" type="button" data-r="cap" style="min-width:190px"></button><button class="btn btn-secondary" type="button" data-r="reset">Reset to default (' + eggKeyLabel(EGG_KEY_DEFAULT) + ')</button></div></div>';
                           const cap = r.querySelector('[data-r="cap"]'); cap.textContent = eggKeyLabel(eggStopKey());
@@ -7536,7 +7557,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 const isLOS = node.type === 'los';
                 const isPlacemark = node.type === 'placemark';
                 const isFolder = node.type === 'folder' || node.type === 'kml';
-                const canEditVertices = isShape && node.meta.points && node.meta.points.length > 0 && node.locked !== true && !node.meta.route;   // a locked shape opens read-only (no vertex editor)
+                const canEditVertices = isShape && node.meta.points && node.meta.points.length > 0 && node.locked !== true && !node.meta.route && !node.meta.detail;   // a detail view's corners follow its rectangle   // a locked shape opens read-only (no vertex editor)
 
                 const tabs = [
                     { key: 'properties', icon: 'fa-circle-info', label: 'Properties' },
@@ -7733,6 +7754,14 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                     row.addEventListener('click', () => applyFlag([node], flag, st !== 'on'));
                     wrap.appendChild(row);
                 });
+                if (node && (node.type === 'path' || node.type === 'measure' || (node.type === 'los' && node.meta && node.meta.persistedP2P && node.meta.persistedP2P.lat != null))) {      // path / link labels: one in the middle is the default (the Label switch); the ends are a separate option
+                    const on = !!(node.meta && node.meta.endLabels), row = document.createElement('button');
+                    row.type = 'button'; row.className = 'flag-row'; row.dataset.flag = 'endLabels'; row.dataset.state = on ? 'on' : 'off'; row.setAttribute('role', 'switch'); row.setAttribute('aria-checked', on ? 'true' : 'false');
+                    const sw = document.createElement('span'); sw.className = 'flag-switch'; const lab = document.createElement('span'); lab.className = 'flag-label'; lab.textContent = node.type === 'los' ? 'Label both ends (local and remote)' : 'Label the ends';
+                    row.appendChild(sw); row.appendChild(lab);
+                    row.addEventListener('click', async () => { node.meta = node.meta || {}; node.meta.endLabels = !on; updateMapLabels(); refreshFlagsBlock(); try { await persistTreeNow(); } catch (e) {} });
+                    wrap.appendChild(row);
+                }
                 return wrap;
             }
             function refreshFlagsBlock() {
@@ -7749,6 +7778,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                     const holder = anchor && anchor.closest('.editor-field');
                     const block = buildFlagsBlock(node);
                     if (holder) holder.after(block); else editorBody.insertBefore(block, editorBody.firstChild);
+                    if (node.meta && node.meta.detail && window.DetailInset && DetailInset.buildProps) { const dp = DetailInset.buildProps(node); if (dp) block.after(dp); }      // detail view settings, in the same Properties panel as every other item
                     if (node.meta && node.meta.route) block.after(buildRouteBlock(node));          // route: ends, distance, time, status, Recalculate
                 }
                 if (node.locked === true) {
@@ -12575,9 +12605,10 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 })(treeNodes);
                 return out;
             }
-            function screenPts(n) {
+            function screenPts(n, proj) {
                 const m = n.meta || {};
                 const raw = (n.type === 'placemark' || n.type === 'los') ? (m.lat != null ? [[m.lat, m.lng]] : []) : (m.points || []).map(llPair);
+                if (proj) return raw.map(ll => proj(ll[0], ll[1])).filter(Boolean);        // 1.25.5: the 3D view's own projection
                 return raw.map(ll => { const c = map.latLngToContainerPoint(ll); return [c.x, c.y]; });
             }
             function applyMapSelection(ids, add, what) {
@@ -13401,7 +13432,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 map, mapAreaEl, editorPanel, closeEditorPanel, showToast,
                 getElevation: (lat, lng) => getElevation(lat, lng),   // metres, or null when no terrain is loaded
                 syncDock: syncInspectorClass,                          // call after opening/closing the egg panel
-                overlayPanelIds: ['photo-panel', 'profile-panel', 'editor-panel', 'car-panel', 'race-panel', 'sc-panel', 'eggs-panel'],  // element ids of panels that can COVER part of #map (add new overlay panels here)
+                overlayPanelIds: ['photo-panel', 'profile-panel', 'editor-panel', 'car-panel', 'race-panel', 'raid-panel', 'sc-panel', 'eggs-panel'],  // element ids of panels that can COVER part of #map (add new overlay panels here)
                 // optional members for the car egg (EGG-HOOK route): other eggs ignore them
                 onRouteChange: (cb) => { if (typeof cb === 'function') eggRouteListeners.push(cb); },   // cb({ id, name, source: 'osrm'|'estimate', status, path:[[lat,lng]] }) on every route create / change
                 getRoute: eggRouteInfo,                                                                  // id -> { id, name, source, path, visible } or null (deleted)
@@ -13417,13 +13448,29 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                             if (!n || n.visible === false) continue;
                             if (isFolderNode(n)) { walk(n.children); continue; }
                             const m = n.meta || {}, lbl = n.labelVisible !== false;
-                            if ((n.type === 'placemark' || n.type === 'los') && m.lat != null) out.push({ id: n.id, type: n.type, name: n.name || '', color: m.color || (n.type === 'los' ? '#ea580c' : '#4d7c0f'), icon: m.icon || '', lbl, lat: m.lat, lng: m.lng, layer: n.layer || null });
+                            if ((n.type === 'placemark' || n.type === 'los') && m.lat != null) out.push({ id: n.id, type: n.type, name: n.name || '', color: m.color || (n.type === 'los' ? '#ea580c' : '#4d7c0f'), icon: m.icon || '', rr: m.ringRadius || 0, rt: m.ringThickness || 0, lbl, lat: m.lat, lng: m.lng, layer: n.layer || null });
                             else if ((n.type === 'path' || n.type === 'measure' || n.type === 'polygon' || n.type === 'measure-area') && m.points && m.points.length > 1) out.push({ id: n.id, type: n.type, name: n.name || '', color: m.color || '#4d7c0f', lbl, pts: m.points, w: m.lineThickness || (n.type === 'polygon' || n.type === 'measure-area' ? 2 : 3), closed: n.type === 'polygon' || n.type === 'measure-area', layer: n.layer || null });
                         }
                     })(treeNodes);
                     return out;
                 },
                 // detail inset plug-in (detail-inset/): details are polygon items flagged meta.detail
+                drawingTool: () => (typeof drawState !== 'undefined' && drawState) ? drawState.type : null,      // the 3D view places points with whatever drawing tool is on
+                finishDrawing: () => { if (typeof drawState !== 'undefined' && drawState && /^(path|polygon|measure|measure-area)$/.test(drawState.type)) { finishPathOrPolygon(); return true; } return false; },   // 1.25.4: 3D double-click finishes the line instead of zooming
+                cancelTools: () => { try { cancelLasso(true); } catch (e) {} try { cancelActiveDraw(); } catch (e) {} try { clearDrawModeUI(); } catch (e) {} },      // 1.25.6: turn off whichever tool is active (Detail starts)
+                deselectAll: () => { try { if (editorState) closeEditorPanel(); } catch (e) {} selectedNodeId = null; lastSelectedId = null; multiSelection.clear(); try { renderTree(); syncMapSelection(); } catch (e) {} },      // 1.25.6: starting the Detail tool clears the selection
+                drawingColor: () => { const t = (typeof drawState !== 'undefined' && drawState) ? drawState.type : null; return t === 'route' ? '#2563eb' : (t === 'measure' || t === 'measure-area') ? '#f59e0b' : '#4d7c0f'; },   // 1.25.5: same colours as updateTempPreview
+                markerHTML: (icon, color, rr, rt) => { const i = makeLeafletIcon(icon || DEFAULT_ICON, color || '#4d7c0f', rr || 0, rt || 0).options; return { html: i.html, size: i.iconSize, anchor: i.iconAnchor }; },   // 1.25.5: the 2D marker, for the 3D pins
+                lassoOn: () => typeof lassoState !== 'undefined' && !!lassoState,
+                lassoDone: (poly, add, proj) => { if (!lassoState) return; cancelLasso(true); const xs = poly.map(q => q[0]), ys = poly.map(q => q[1]);
+                    if (poly.length < 3 || Math.max(...xs) - Math.min(...xs) < 12 || Math.max(...ys) - Math.min(...ys) < 12) { showToast('Drag a loop around the items to select them', 'fa-object-group'); return; }
+                    const ids = mapSelectableLeaves().filter(n => lassoShapeHits(poly, screenPts(n, proj), n.type === 'polygon' || n.type === 'measure-area')).map(n => n.id); applyMapSelection(ids, add, 'in the loop'); },   // 1.25.5: Select in 3D
+                drawingPoints: () => (typeof drawState !== 'undefined' && drawState && drawState.points) ? drawState.points.map(q => [q.lat, q.lng]) : [],   // 1.25.3: the 3D view draws the line being drawn
+                clickAt: (lat, lng, ev) => { const ll = L.latLng(lat, lng), oe = { shiftKey: !!(ev && ev.shiftKey), ctrlKey: false, altKey: false, metaKey: false, button: 0, detail: 1, target: map.getContainer(), clientX: ev ? ev.clientX : 0, clientY: ev ? ev.clientY : 0, preventDefault() {}, stopPropagation() {} };
+                    map.fire('click', { latlng: ll, layerPoint: map.latLngToLayerPoint(ll), containerPoint: map.latLngToContainerPoint(ll), originalEvent: oe, _synthetic: true }); },
+                selectPlace: (id) => { const n = findNode(id); if (!n) return; try { bringNodeToFront(n); focusNodeInTree(n); if (typeof followInspector === 'function') followInspector(n); } catch (e) { console.warn(e); } },
+                openEditor: (node) => { if (!node || (editorState && editorState.node === node)) return; openEditorPanel(node, 'properties', { noZoom: true }); },
+                getLabels: () => { const out = []; try { labelCache.forEach((e, id) => { if (mapLabelGroup && mapLabelGroup.hasLayer(e.marker)) out.push({ id, lat: e.lat, lng: e.lng, icon: e.marker.options.icon }); }); endLabelList.forEach((e, i) => out.push({ id: 'end' + i, lat: e.lat, lng: e.lng, icon: e.icon })); } catch (_) {} return out; },
                 getDetails: () => { const out = []; (function walk(list) { for (const n of (list || [])) { if (!n || n.visible === false) continue; if (isFolderNode(n)) { walk(n.children); continue; } if (n.type === 'polygon' && n.meta && n.meta.detail && n.meta.points) out.push(n); } })(treeNodes); return out; },
                 createDetail: (latlngs, name) => {
                     const color = '#c92525', poly = L.polygon(latlngs, { color, weight: 3, opacity: 0, fillOpacity: 0, interactive: false }); drawnItems.addLayer(poly);
@@ -13439,6 +13486,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                     return true;
                 },
                 openSection: (key) => { if (key === '3d') { openSettingsOverlay('3d'); return; } const b = document.querySelector('.rail-btn[data-subrail="' + key + '"]'); if (b) b.click(); },
+                eggCamKeyLabel: () => { try { return eggKeyLabel(eggCamKey()); } catch (e) { return ''; } },   // for the egg camera's toast
                 isWater: (lat, lng) => { try { return window.AEWater ? window.AEWater.isWater(lat, lng) : null; } catch (e) { return null; } }   // true water | false land | null unknown (no water-data/ plug-in, or no tile there)
             };
             (function loadDinoTracker() {
@@ -13459,7 +13507,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
             (function loadDogfight() {
                 if (/[?&]egg=0\b/.test(location.search)) return;
                 let missing = false;
-                ['sky-egg.js'].forEach((f) => {
+                ['sky-models.js', 'sky-egg.js'].forEach((f) => {
                     const src = document.querySelector('script[data-embedded="' + f + '"]');
                     const s = document.createElement('script');
                     if (src) s.textContent = src.textContent;   // single-file build: run the embedded copy, in order
@@ -13469,6 +13517,29 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 document.addEventListener('keydown', (e) => {
                     if (missing && !window.SkyDogfight && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyP') { e.preventDefault(); showToast('Dogfight files not found (sky-egg/sky-egg.js)', 'fa-plane'); }
                 });
+            })();
+            // Raids egg (./tas-raid-egg/tas-raid-egg.js, 1.23.0). Needs sky-models.js (aircraft) and a .osm.pbf with buildings. Same host object, silently skipped if the file is missing.
+            (function loadTasRaid() {
+                if (/[?&]egg=0\b/.test(location.search)) return;
+                let missing = false;
+                ['tas-raid-egg.js'].forEach((f) => {
+                    const src = document.querySelector('script[data-embedded="' + f + '"]');
+                    const s = document.createElement('script');
+                    if (src) s.textContent = src.textContent;
+                    else { s.src = 'tas-raid-egg/' + f; s.async = false; s.onerror = () => { missing = true; }; }
+                    document.head.appendChild(s);
+                });
+                document.addEventListener('keydown', (e) => {
+                    if (missing && !window.TasRaidEgg && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyT') { e.preventDefault(); showToast('Tasmania raid file not found (tas-raid-egg/tas-raid-egg.js)', 'fa-bomb'); }
+                });
+            })();
+            // Egg camera (./egg-focus/egg-focus.js): select and track egg objects while the Easter eggs menu is open. Silently skipped if the file is missing.
+            (function loadEggFocus() {
+                if (/[?&]egg=0\b/.test(location.search)) return;
+                const src = document.querySelector('script[data-embedded="egg-focus.js"]');
+                const s = document.createElement('script');
+                if (src) s.textContent = src.textContent; else { s.src = 'egg-focus/egg-focus.js'; s.async = false; }
+                document.head.appendChild(s);
             })();
             // Third optional easter egg: the Cars (./car-egg/). Same host object, silently skipped if a file is missing.
             (function loadCars() {
@@ -13535,7 +13606,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
             })();
             // Stop every running easter egg (dinosaurs, dogfight, cars). Each one plays its death animation first (carcasses, planes going down, a crash) and then disappears;
             // one with no death animation just disappears. The hotkey is settable in Settings > Map display > Easter eggs (default Alt+Shift+A) and there is a button next to it.
-            function eggsInstalled() { return !!(window.DinoTracker || window.SkyDogfight || window.CarEgg || window.TrackDayEgg); }
+            function eggsInstalled() { return !!(window.DinoTracker || window.SkyDogfight || window.CarEgg || window.TrackDayEgg || window.TasRaidEgg); }
             /* EGGQUIP-PURE:START */
             // The remark shown when the eggs are stopped. Each line may name an egg ('dino', 'dogfight', 'cars'); it is only used when that egg was stopped.
             // A shuffle without repeats: every eligible line is shown once before any comes round again, and never the same line twice in a row.
@@ -13569,7 +13640,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
             // a new window starts with every egg back). Only a kind that was ON SCREEN when the key was pressed is added; the others keep showing. Keys match EGG_REG: dino, sky (Dogfight), car (Cars).
             // The plug-ins ask window.EggSession.isKilled(key) before they start anything. The Track Day race is not in this list: it cannot be killed.
             const EggSession = (function () {
-                const SK = 'ae.eggKilled', KINDS = ['dino', 'sky', 'car']; let mem = [];
+                const SK = 'ae.eggKilled', KINDS = ['dino', 'sky', 'car', 'raid']; let mem = [];
                 const read = () => { try { const v = JSON.parse(sessionStorage.getItem(SK) || '[]'); return Array.isArray(v) ? v.filter((k) => KINDS.indexOf(k) >= 0) : []; } catch (e) { return mem.slice(); } };
                 return {
                     kinds: KINDS.slice(),
@@ -13593,6 +13664,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                     EggSession.kill('car');
                     if (typeof window.CarEgg.isDying === 'function' && window.CarEgg.isDying()) dying.push('cars');
                     else { const f = window.CarEgg.die || window.CarEgg.stop; if (f) f(); stopped.push('cars'); } } } catch (e) {}
+                try { if (window.TasRaidEgg && window.TasRaidEgg.isRunning()) { EggSession.kill('raid'); window.TasRaidEgg.die(); stopped.push('raid'); } } catch (e) {}
                 // The Track Day cars are never stopped or blocked by this key.
                 if (stopped.length) showToast(eggQuipPick(stopped, _eggQuipState), 'fa-hand', { duration: EGG_TOAST_MS });
                 else if (dying.length) showToast(EGG_QUIP_TWICE, 'fa-skull', { duration: EGG_TOAST_MS });     // pressed again while they are dying: no second kill
@@ -13624,10 +13696,16 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                     'A:ArrowLeft': 'goes back', 'A:ArrowRight': 'goes forward', 'A:F4': 'closes the window', 'C:F4': 'closes the tab', 'A:Home': 'goes to the home page',
                     'SM:KeyS': 'is taken by Windows for the Snipping Tool', 'SM:KeyC': 'is taken by Windows', 'M:KeyL': 'locks the computer', 'M:KeyD': 'shows the desktop', 'M:KeyE': 'opens File Explorer',
                     'C:KeyK': 'is the command palette in this app', 'C:KeyA': 'is Select all in this app', 'C:KeyZ': 'is Undo in this app', 'C:KeyY': 'is Redo in this app', 'CS:KeyZ': 'is Redo in this app', 'C:KeyC': 'copies', 'C:KeyV': 'pastes', 'C:KeyX': 'cuts',
-                    'AS:KeyD': 'is the Dino Tracker hotkey', 'AS:KeyP': 'is the Dogfight hotkey', 'AS:KeyC': 'is the Cars hotkey', 'AS:KeyR': 'is the Track Day race hotkey', 'AS:KeyE': 'is the Easter eggs list hotkey'
+                    'AS:KeyD': 'is the Dino Tracker hotkey', 'AS:KeyP': 'is the Dogfight hotkey', 'AS:KeyC': 'is the Cars hotkey', 'AS:KeyR': 'is the Track Day race hotkey', 'AS:KeyE': 'is the Easter eggs list hotkey', 'AS:KeyV': 'is the Egg camera hotkey', 'AS:KeyT': 'is the Tasmania raids hotkey'
                 };
                 return R[key] || '';
             }
+            const EGG_CAM_KEY_DEFAULT = { code: 'KeyV', alt: true, shift: true, ctrl: false, meta: false };
+            function eggCamKey() { return eggKeyNormal(FLAGS.eggCamKey) || EGG_CAM_KEY_DEFAULT; }
+            document.addEventListener('keydown', (e) => {                    // egg camera: its own hotkey (select and track egg objects)
+                if (e.repeat || e.defaultPrevented || window._eggKeyCapture || !window.EggFocus) return;
+                if (eggKeyMatch(e, eggCamKey())) { e.preventDefault(); window.EggFocus.toggle(); }
+            });
             function eggStopKey() { return eggKeyNormal(FLAGS.eggStopKey) || EGG_KEY_DEFAULT; }
             document.addEventListener('keydown', (e) => {
                 if (e.repeat || e.defaultPrevented || window._eggKeyCapture) return;
@@ -13643,6 +13721,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 { key: 'sky', name: 'Dogfight', icon: 'fa-plane', hot: 'Alt+Shift+P', blurb: 'Two aircraft fight over the map', panel: 'sky-panel', api: () => window.SkyDogfight },
                 { key: 'car', name: 'Cars', icon: 'fa-car', hot: 'Alt+Shift+C', blurb: 'A ute drives a route you have just made', panel: 'car-panel', api: () => window.CarEgg },
                 { key: 'race', name: 'Track Day race', icon: 'fa-flag-checkered', hot: 'Alt+Shift+R', blurb: 'Cars race on race tracks from your .osm.pbf when you zoom in (2D and 3D)', panel: 'race-panel', api: () => window.TrackDayEgg },
+                { key: 'raid', name: 'Raids', icon: 'fa-bomb', hot: 'Alt+Shift+T', blurb: 'Zoom into Hobart, Launceston, Devonport or Burnie (with a .osm.pbf loaded) and a bombing raid hits its buildings', panel: 'raid-panel', api: () => window.TasRaidEgg },
                 { key: 'sc', name: 'Mythical Sea Creatures Map', icon: 'fa-map', hot: '', blurb: 'Old-map border, paper, cherubs and mythical sea creatures round Tasmania (always on)', panel: 'sc-panel', api: () => window.SeaCreaturesMap }
             ];
             const eggHub = (function () {
@@ -13745,6 +13824,27 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
                     if (e.key === 'Escape' && listOpen() && !(e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]'))) closeAll();
                 });
                 return { toggle, show: showList, close: closeAll, open: openOne, isOpen: anyOpen, panel };
+            })();
+            // One small icon per RUNNING egg (not the mythical map), in a row beside the map tools. Each egg has its own icon and colour; a click opens that egg's panel. Replaces the single raid badge.
+            (function () {
+                const COL = { dino: '#6fcf6f', sky: '#6aa9ff', car: '#ff8a5c', race: '#f2f2f2', raid: '#ffb347' };
+                const st = document.createElement('style'); st.textContent = '#egg-badges{position:absolute;left:12px;top:12px;z-index:1180;display:none;gap:6px;pointer-events:none}#egg-badges.on{display:flex}'
+                    + '#egg-badges .eb{pointer-events:auto;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(18,20,26,.82);border:1px solid rgba(255,255,255,.22);font-size:13px;box-shadow:0 1px 6px rgba(0,0,0,.35);animation:ebpulse 1.8s ease-in-out infinite}@keyframes ebpulse{50%{box-shadow:0 0 0 5px rgba(255,255,255,.16)}}';
+                document.head.appendChild(st);
+                let bar = null; const els = {};
+                const running = (e) => { try { const a = e.api(); if (!a) return false; if (a.isRunning) return !!a.isRunning(); if (e.key === 'dino' && window.DinoEgg && DinoEgg.state) return !!DinoEgg.state().sceneRunning; } catch (_) {} return false; };
+                function place() { try { const a = mapAreaEl.getBoundingClientRect(), t = document.getElementById('map-tools'); if (t && t.offsetParent) { const r = t.getBoundingClientRect(); bar.style.left = Math.round(r.right - a.left + 10) + 'px'; bar.style.top = Math.round(r.top - a.top + 2) + 'px'; } } catch (_) {} }
+                function sync() {
+                    if (!bar) { bar = document.createElement('div'); bar.id = 'egg-badges'; mapAreaEl.appendChild(bar); }
+                    let n = 0;
+                    for (const e of EGG_REG) {
+                        if (e.key === 'sc') continue; const on = running(e); let el = els[e.key];
+                        if (on && !el) { el = els[e.key] = document.createElement('div'); el.className = 'eb'; el.style.color = COL[e.key] || '#fff'; el.title = e.name + ' is on: click for its settings'; el.innerHTML = '<i class="fas ' + e.icon + '"></i>'; el.addEventListener('click', () => { try { eggHub.open(e.key); } catch (_) {} }); bar.appendChild(el); }
+                        if (el) { el.style.display = on ? '' : 'none'; if (on) n++; }
+                    }
+                    bar.classList.toggle('on', n > 0); if (n) place();
+                }
+                setInterval(sync, 700); window.addEventListener('resize', () => { if (bar) place(); });
             })();
             window.EggHub = eggHub;
             document.addEventListener('keydown', (e) => {
@@ -14169,9 +14269,11 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
                     ...(window.DinoTracker ? [{ title: 'Dino Tracker (easter egg, Alt+Shift+D)', icon: 'fa-dragon', run: () => window.DinoTracker.toggle() }] : []),   // EGG-HOOK palette
                     ...(window.SkyDogfight ? [{ title: 'Dogfight (easter egg, Alt+Shift+P)', icon: 'fa-plane', run: () => window.SkyDogfight.toggle() }] : []),
                     ...(window.CarEgg ? [{ title: 'Cars (easter egg, Alt+Shift+C)', icon: 'fa-car', run: () => window.CarEgg.toggle() }] : []),
+                    ...(window.TasRaidEgg ? [{ title: 'Raids (easter egg, Alt+Shift+T)', icon: 'fa-bomb', run: () => window.TasRaidEgg.toggle() }] : []),
                     ...(window.TrackDayEgg ? [{ title: 'Track Day race (easter egg, Alt+Shift+R)', icon: 'fa-flag-checkered', run: () => window.TrackDayEgg.toggle() }] : []),
                     ...(EGG_REG.some((x) => x.api()) ? [{ title: 'Easter egg settings (' + eggKeyLabel(eggListKey()) + ')', icon: 'fa-egg', run: () => eggHub.toggle() }] : []),
                     ...(window.SeaCreaturesMap ? [{ title: 'Mythical sea creatures map (easter egg settings)', icon: 'fa-map', run: () => eggHub.open('sc') }] : []),
+                    ...(window.EggFocus ? [{ title: 'Egg camera: select and track an egg object (' + eggKeyLabel(eggCamKey()) + ')', icon: 'fa-video', run: () => window.EggFocus.toggle() }] : []),
                     ...(eggsInstalled() ? [{ title: 'Kill the easter egg on screen (' + eggKeyLabel(eggStopKey()) + ')', icon: 'fa-hand', run: () => eggStopAll() }] : []),
                     { title: 'Import photos…', icon: 'fa-images', run: () => openPhotoImportDialog() },
                     { title: 'Show / hide minimap', icon: 'fa-map', run: () => setMinimap(!FLAGS.minimap) },
@@ -14905,8 +15007,96 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-                        const APP_VERSION = "1.20.3";
+                        const APP_VERSION = "1.25.6";
             const CHANGELOG = [
+                { v: "1.25.6", date: "2026-12-11", changes: ["Detail: resizing the large box in 3D keeps the connector on the rectangle", "Detail tool uses the ground-following 3D cursor", "Starting the Detail tool turns off the previously active tool (no double highlight); the selection and Properties stay", "The small Detail rectangle can be resized in 3D (white handles)", "Track Day: 2D group reset every frame; the panel shows the egg file version"] },
+                { v: "1.25.5", date: "2026-12-11", changes: ["3D drawing preview uses the line's own colour (as in 2D)", "3D pins use the custom 2D marker icons", "Select (lasso) works in 3D without leaving 3D", "The enlarged Detail box is shown in 3D, flat to the screen, with its connector line", "Track Day: the track is no longer misplaced in 2D after starting the race in 3D", "No size limit or 'Rectangle too small' message when drawing a Detail in 2D"] },
+                { v: "1.25.4", date: "2026-12-11", changes: ["3D bombs fall from the bomber instead of hovering", "3D double-click finishes a path, polygon or measure", "Detail rectangle can be dragged out in 3D"] },
+                { v: "1.25.3", date: "2026-12-10", changes: ["3D fire and bomb blasts now pass the log depth test (showed only against the sky)", "3D drawing preview line for paths, polygons and measures", "3D pin hit box covers the whole icon and label"] },
+                { v: "1.25.2", date: "2026-12-10", changes: [
+                    { t: "fixed", text: "3D drawing tools: turning 3D on no longer cancels the Placemark, Path, Polygon, Measure, Route and Link tools, and clicking one of them no longer drops you into the top-down 2D view. Only Select (lasso) still needs 2D", why: "Both the 3D start-up and the tool-button hook switched the tool off or went flat, which blocked placing markers in 3D" },
+                    { t: "fixed", text: "3D: the pointer cursor and the click now work over the whole drawn marker (icon and label), not just its anchor point" },
+                    { t: "fixed", text: "Raids in 3D: bomb blasts are fireballs (white-hot core, billowing orange lobes, ground dust ring) and burning planes and buildings show opaque flames from every angle, including from above" },
+                    { t: "fixed", text: "Track Day: the 2D cars are redrawn the moment the map moves so the egg camera ring stays on the car. In 3D the panel says how close the camera must be, the track buttons fly to a start distance, and it says when another egg is running" }
+                ] },
+                { v: "1.25.1", date: "2026-12-10", changes: [
+                    "Raids: bombs are now visible in 3D (dark bodies pointing along their fall, with a small glow). The target is always moved onto the densest group of buildings near where you are looking. Bullets start at the guns (nose guns on fighters; nose, dorsal turret or tail gun on bombers). Flames from damaged aircraft are drawn between the aircraft and the camera so they show from above too.",
+                    "3D heights: the height squeeze is much gentler (1200 m instead of 300 m scale), so dives and crashes from above 600 m now look like dives and falls instead of flat glides. This also fixes the slow crash fall in the Dogfight.",
+                    "Track Day: a wall is no longer drawn across another part of the track.",
+                    "3D: the cursor is a pointer over a place you can select and a cross while a drawing tool is on; when a tool is chosen the placing ring appears in the middle of the view straight away and then follows the pointer.",
+                    "Labels at the ends: no start / end text on paths; links get a local and a remote end label.",
+                    "A rotated 2D map: markers and tooltips now stay on their positions (the upright turn is about the pin's tip, not the icon's centre)."
+                ] },
+                { v: "1.25.0", date: "2026-12-10", changes: [
+                    "Raids: the aircraft now keep the map's scale in 2D (no pixel minimum). Target toggle in the panel: a red ring, cross and tall beam at the raid's aim point, in 2D and 3D. The raid cities are listed in the panel: click one to go there.",
+                    "Crashing aircraft show their fire from above as well (the flames sit between the aircraft and the camera). 3D roundels and other markings no longer flicker (drawn as their own layer).",
+                    "One icon per running egg (not the mythical map) beside the map tools, each with its own icon and colour; click opens the egg's panel. Track Day lists its race tracks in the panel (click to go there).",
+                    "3D: click to select placemarks and paths; with Placemark (or any drawing tool) on, a ring and line on the ground show where the click will land, and the click places it.",
+                    "Detail views: labels shown on the main map appear in the enlarged map; one connecting line between the closest side centres (all styles); the settings are now in the app's Properties panel for the item, laid out like other Places items.",
+                    "Paths: one label in the middle (default); a separate option 'Label the ends' in Properties, independent of the Label switch and the global labels.",
+                    ".osm.pbf import: a reader that never answers no longer leaves the progress at 0% (falls back to the main thread after 7 s; parallel child workers give up after 15 s)."
+                ] },
+                { v: "1.24.1", date: "2026-12-10", changes: [
+                    "Raids: fixed the 2D map freezing while panning during a raid. The building layer was repainted in one go (tens of thousands of outlines) whenever the map moved far enough, blocking the page. It is now painted in the background a few milliseconds per frame, the old layer keeps sliding and scaling with the map meanwhile, and a repaint only starts after a bigger move."
+                ] },
+                { v: "1.24.0", date: "2026-12-10", changes: [
+                    { t: "added", text: "Mythical sea creatures map: new Surface \"Edge of the world (waterfall)\". The sheet floats in a starry abyss and the sea pours off the paper's own edge (torn, burnt, frayed...) in a waterfall with mist and a foam lip. Five styles (Ocean cascade, Roaring falls, Glass curtain, Bridal veil, Dark abyss); every colour comes from the map's ocean colour. 2D only for now", why: "Ported from edge-of-the-world-tasmania.html" },
+                    { t: "fixed", text: "Mythical sea creatures map: stains and creases now also cover the torn / burnt / frayed / photographic paper edge instead of stopping at the plain outline", why: "" }
+                ] },
+                { v: "1.23.4", date: "2026-12-10", changes: [
+                    { t: "fixed", text: "Raids in 2D: the lag was the aircraft drawing (28 polygon aircraft plus their shadows, many hundreds of path operations each); each look is now drawn once and reused, so the raid runs at the same frame rate as the dogfights. The building layer is also drawn at normal resolution", why: "Measured in a test browser: frame rate fell from 60 to about 35 fps during the bombing; with the change it stays at 60" },
+                    { t: "fixed", text: "3D aircraft: the wheel marks under the wings showed through on top (the model drew both sides of every surface); only the outward side is drawn now", why: "" },
+                    { t: "added", text: "3D: a shot-down aircraft turns black and trails flames, as in 2D (Dogfight and Raids)", why: "" },
+                    { t: "fixed", text: "The raid icon no longer sits on top of the map tools (it sits next to them)", why: "" },
+                    { t: "fixed", text: "3D: tiles keep their old image while a new one loads, and the coarse tiles are never dropped from the cache, so the ground should no longer flash away while the view is rotated", why: "Best guess at the cause: not reproduced here" }
+                ] },
+                { v: "1.23.3", date: "2026-12-09", changes: [
+                    { t: "fixed", text: "3D aircraft: the brown flaps coming off the wings were the camouflage patches, which stuck out past the wing outline (2D clips them); they are now cut to the wing and fin shapes", why: "" },
+                    { t: "fixed", text: "Egg camera in 3D keeps a distance based on how big the aircraft is drawn, so it no longer sits too close or inside the Dogfight planes (and sits a little further back on the raid aircraft); the selection ring is smoothed in 3D", why: "" },
+                    { t: "fixed", text: "Raids: bombers are spaced by their drawn size and eased apart if they get closer than that, so formations no longer clip through each other; the 2D building layer is its own canvas that the browser slides, and building damage is only sent to the 3D view while it is showing", why: "" }
+                ] },
+                { v: "1.23.2", date: "2026-12-09", changes: [
+                    { t: "fixed", text: "3D aircraft: the tan patches on the wings (top and underside surfaces fighting for the same depth) are gone, and the plane colours now match the 2D view (they were being washed out by the 3D colour handling)", why: "" },
+                    { t: "fixed", text: "3D smoke, fire and sparks in the Dogfight and Raids are round soft sprites instead of squares", why: "" },
+                    { t: "fixed", text: "3D dives and crashes: aircraft heights are squeezed with a curve that is close to true near the ground, and the nose follows the squeezed path, so a dive looks like a dive and a falling aircraft drops at a believable speed near the ground", why: "" },
+                    { t: "fixed", text: "Egg camera in 3D now aims at the aircraft itself, not the ground under it; Follow / Chase / Cinematic pan smoothly in 2D (no whole-pixel steps)", why: "" },
+                    { t: "fixed", text: "Raids: the 2D map no longer repaints every building while the egg camera pans; the panel now has the same status bar and countdown as the other eggs; the on-map info box is replaced by a small bomb icon in the corner (click opens the panel, which carries the raid details)", why: "" }
+                ] },
+                { v: "1.23.1", date: "2026-12-09", changes: [
+                    { t: "fixed", text: "Raids: smoke, fire and sparks in 3D are now soft round sprites instead of hard squares and discs, the 2D map no longer lags (damaged buildings are repainted one at a time, fire glow is a cached sprite), the raid pace is slower by default (0.6x, slider 0.25 to 3x), and raids now take priority over dogfights over a city: a dogfight will not start there and a waiting one steps aside once the app has been idle", why: "Raids never started on their own because a dogfight was already running when you zoomed in" },
+                    { t: "changed", text: "The raid egg is now just called Raids", why: "" },
+                    { t: "fixed", text: "Egg camera: the ring over a Track Day car no longer shakes (it was drawn one pan behind the map; its size is also eased)", why: "" }
+                ] },
+                { v: "1.23.0", date: "2026-12-10", changes: [
+                    { t: "added", text: "Raids (Easter egg, Alt+Shift+T): zoom into Hobart, Launceston, Devonport or Burnie with a .osm.pbf of buildings loaded, leave the map alone, and a bombing raid is picked at random for that city. Bombers (Val, Kate, Betty) fly in from the sea escorted by Zeros, Kittyhawks and Spitfires defend, anti-aircraft guns fire, and the bombs scorch and destroy the real buildings from your file. Four raids modelled on real Japanese raids on Australia (Darwin, Port Moresby, Townsville), labelled what-if because Tasmania was never bombed", why: "In 2D the egg draws the building footprints itself; in 3D the buildings in Earth3D turn scorched and then to rubble. Damage stays until you press Rebuild" },
+                    { t: "added", text: "The raid aircraft can be selected and tracked with the egg camera (Alt+Shift+V), like every other egg" },
+                    { t: "added", text: "Earth3D can mark buildings scorched or destroyed (Earth3D.buildings: near, damage, reset)" }
+                ] },
+                { v: "1.22.3", date: "2026-12-09", changes: [
+                    { t: "fixed", text: "Dogfight: planes running in 2D are still there when you switch to 3D (and the dogfight now runs in both 3D modes)", why: "Switching to 3D ran the 'switch eggs off' step before 3D was on, so the 1.22.2 exemption did not apply and the dogfight was stopped on entry" }
+                ] },
+                { v: "1.22.2", date: "2026-12-09", changes: [
+                    { t: "fixed", text: "Dogfight in the 3D view: it is no longer switched off when 3D turns on, so the 3D planes are there when you enter 3D", why: "Earth3D stopped every Easter egg while 3D was on, including the dogfight, before its 3D planes could show. The other eggs are still off in 3D" },
+                    { t: "fixed", text: "Dogfight 2D lag: contrails and smoke are now drawn in a few batches instead of one stroke per segment or puff, which mattered in the big 20-plane engagements" },
+                    { t: "fixed", text: "Dogfight 3D: terrain heights for contrails, tracers and smoke are cached, so entering 3D with a plane selected no longer stalls" },
+                    { t: "changed", text: "Egg camera: the X on its bar now turns the egg camera off completely (circles, bar and selection); the dotted ring appears only when the pointer is over an object" },
+                    { t: "fixed", text: "Egg camera: the 3D chase, low and high cameras are smoother (shaky on Track Day cars)", why: "The camera was fed the car's raw sampled position and a heading worked out from tiny steps; both are now low-pass filtered" }
+                ] },
+                { v: "1.22.1", date: "2026-12-09", changes: [
+                    { t: "fixed", text: "Egg camera: the selection ring no longer flies off the plane or car when you click it (planes, dinosaurs, cars and Track Day cars)", why: "The ring was positioned with a CSS transform while its spin uses the separate rotate property, which is applied outside it, so the ring orbited the map corner. It is now positioned with the translate property" },
+                    { t: "fixed", text: "Track Day: changing the egg camera no longer ends the race, and the circles come back with the hotkey", why: "The race stopped itself when the camera zoomed or moved away from the track and then would not restart on that track while you were still looking at it. It now stays running while one of its cars is selected" },
+                    { t: "fixed", text: "Dogfight in the 3D view: the planes were not visible", why: "Altitude was scaled like the ground, which put the planes about 2 km up, above the camera; altitude is now drawn at 16%" }
+                ] },
+                { v: "1.22.0", date: "2026-12-09", changes: [
+                    { t: "added", text: "Dogfight upgrade: 26 aircraft types with new models (Spitfire, Hurricane, Bf 109 and 110, P-40, F4F Wildcat, Zero, Kittyhawk, Mustang, Thunderbolt, Me 262 and more) and 13 historically accurate engagements (Dunkirk, the Battle of Britain, Pearl Harbor, the Philippines, Darwin, Port Moresby, Midway, Guadalcanal, Normandy, Bodenplatte, Berlin 1945) with the real opposing sides. Pick one, or leave it on Random, in the Dogfight settings" },
+                    { t: "added", text: "Dogfight in the 3D view: in Earth3D's free camera the planes are real 3D models flying over the terrain, with contrails, tracers, smoke and fire, and they can be selected and tracked with the egg camera (Chase, Cinematic, Orbit)" },
+                    { t: "fixed", text: "Egg camera: clicking a plane no longer sends the selection ring flying off", why: "The eggs redraw on their own frame, so the position the ring read was one frame behind the map pan; the ring now corrects for the pans since that sample" },
+                    { t: "added", text: "Egg camera has its own hotkey (Alt+Shift+V by default, changeable in Settings) instead of working from the Easter eggs menu. Objects can be selected only while it is on" }
+                ] },
+                { v: "1.21.0", date: "2026-12-08", changes: [
+                    { t: "added", text: "Egg camera: while the Easter eggs menu is open, click a plane, dinosaur, car or race car to select it (a ring and name tag follow it) and track it with a camera: Follow, Chase, Cinematic, Top-down (3D), Overview or Free. Keys: ] next, [ previous, C next camera. Selecting and tracking exist only while the menu is open; closing it lets go" },
+                    { t: "added", text: "Track Day cars can be selected too, in 2D and in 3D (true chase, orbit, low and high cinematic shots)" }
+                ] },
                 { v: "1.20.3", date: "2026-12-08", changes: [
                     { t: "fixed", text: "The app opens at the normal view (Tasmania, zoom 6) with the map frame in sight, instead of zooming to the extent of your saved routes and places", why: "A fit to the saved places ran 0.2 s after start-up; Zoom to all places (command palette, Places menu) still does it on request" }
                 ] },

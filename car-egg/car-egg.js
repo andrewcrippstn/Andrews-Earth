@@ -241,7 +241,7 @@
 
     /* ---------- when to play ---------- */
     const eggKilled = () => { try { return !!(window.EggSession && window.EggSession.isKilled('car')); } catch (e) { return false; } };   // killed with the stop hotkey: off until the window is closed
-    const busyElsewhere = () => { try { return !!((window.SkyDogfight && window.SkyDogfight.isRunning && window.SkyDogfight.isRunning()) || (window.TrackDayEgg && window.TrackDayEgg.isRunning && window.TrackDayEgg.isRunning())); } catch (e) { return false; } };
+    const busyElsewhere = () => { try { return !!((window.SkyDogfight && window.SkyDogfight.isRunning && window.SkyDogfight.isRunning()) || (window.TrackDayEgg && window.TrackDayEgg.isRunning && window.TrackDayEgg.isRunning()) || (window.TasRaidEgg && window.TasRaidEgg.isRunning && window.TasRaidEgg.isRunning())); } catch (e) { return false; } };
     function clearTimer(id) { const t = timers.get(id); if (t) { clearTimeout(t.h); timers.delete(id); } }
     function arm(id, ms, tries) {
         clearTimer(id);
@@ -330,6 +330,7 @@
     }
     window.CarEgg = {
         version: 1, toggle, open, close, isOpen, stop: stopAll, die: dieAll, isDying: () => !!(scene && (scene.kill || scene.hurry)), isRunning: () => !!scene, isKilled: eggKilled,
+        focusObjects: () => { if (!scene) return []; const out = []; for (const [c, nm] of [[scene.hc, 'Ute'], [scene.xc, 'Other car']]) { if (!c || !c.m || !c.img || !map.hasLayer(c.m) || +c.img.style.opacity === 0) continue; const p = map.latLngToContainerPoint(c.m.getLatLng()), w = parseFloat(c.img.style.width) || 20; out.push({ ref: c, label: (c.spec && c.spec.name) || nm, sub: '', sx: p.x, sy: p.y, r: Math.max(w * .6, 12), vis: true, hdg: c.ang + 90 }); } return out; },
         debug: { prefs: P, zoom: () => map.getZoom(), setZoom: (z) => map.setZoom(z, { animate: false }), scene: () => scene, setDelay(ms) { DELAY_MS = +ms; }, delay: () => DELAY_MS, pending: () => timers.size, play: (id) => { const i = AEH.getRoute(id); return i ? play(i) : false; } }
     };
 })();

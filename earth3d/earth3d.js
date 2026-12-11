@@ -142,7 +142,7 @@ function pumpTextures() {
     pend.sort((a, b) => a.prio - b.prio);
     for (const e of pend) { if (activeLoads >= MAX_LOADS) break; loadTex(e); }
     if (texCache.size > 800) {                                  // evict the least recently used textures
-        const old = []; texCache.forEach(e => { if (e.used < frameNo - 200 && e.state >= 2) old.push(e); });
+        const old = []; texCache.forEach(e => { if (e.used < frameNo - 200 && e.state >= 2 && e.z > 11) old.push(e); });   // (the coarse tiles that stand in for the detailed ones while those load are never dropped)
         old.sort((a, b) => a.used - b.used);
         for (const e of old.slice(0, texCache.size - 650)) { if (e.tex) e.tex.dispose(); texCache.delete(e.key); }
     }
@@ -218,7 +218,10 @@ function attachTexture(n) {
     if (!n.mat) return;
     const want = P.imagery === 'map' && base && n.texEntry && n.texEntry.state === 2 ? n.texEntry.tex : null;
     if (want && n.mat.map !== want) { n.mat.map = want; n.mat.vertexColors = false; n.mat.needsUpdate = true; }
-    else if (!want && (n.mat.map || !n.mat.vertexColors)) { n.mat.map = null; n.mat.vertexColors = true; n.mat.needsUpdate = true; }
+    else if (!want) {                                           // (a tile whose image is being reloaded keeps showing its old image instead of going bare: the ground flashed away while turning the view)
+        const keep = n.mat.map && P.imagery === 'map' && base;
+        if (!keep && (n.mat.map || !n.mat.vertexColors)) { n.mat.map = null; n.mat.vertexColors = true; n.mat.needsUpdate = true; }
+    }
     if (n.texEntry) n.texEntry.used = frameNo;
 }
 function pumpBuilds(budgetMs) {
@@ -351,10 +354,14 @@ css.textContent = `
 .e3d-pin .e3d-dot i{transform:rotate(45deg);color:#fff;font-size:11px}
 .e3d-pin .e3d-lab{position:absolute;left:14px;top:-27px;white-space:nowrap;background:rgba(255,255,255,.93);color:#1b1d14;font:600 .72rem system-ui,sans-serif;padding:2px 6px;border-radius:5px;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 .e3d-pin.e3d-nolab .e3d-lab{display:none}
+.e3d-pin .e3d-icon{position:absolute;pointer-events:none}
+.e3d-pin.e3d-ic .e3d-lab{top:-9px}
+.e3d-pin.e3d-ic.e3d-hl::before{left:-17px;top:-17px}
 .e3d-pin.e3d-hl{z-index:5}.e3d-pin.e3d-hl .e3d-lab{display:block!important}
 .e3d-pin.e3d-hl::before{content:'';position:absolute;left:-16px;top:-34px;width:26px;height:26px;border-radius:50%;border:3px solid var(--hl,#65a30d);background:color-mix(in srgb,var(--hl,#65a30d) 20%,transparent);pointer-events:none}
 .map-area.e3d-rot #map{position:absolute!important;inset:auto!important;left:calc(var(--rw) / 2)!important;top:50%!important;width:var(--rd)!important;height:var(--rd)!important;transform:translate(-50%,-50%) rotate(var(--rot))!important}
 .map-area.e3d-rot #map .leaflet-marker-icon,.map-area.e3d-rot #map .leaflet-tooltip,.map-area.e3d-rot #map [data-ae-lab]{rotate:calc(-1 * var(--rot))}
+.map-area.e3d-rot #map .leaflet-marker-icon [data-ae-lab]{rotate:none}
 .map-area.e3d-rot #map .leaflet-control-container{display:none}
 #e3d-attr{display:none;position:absolute;right:6px;bottom:2px;z-index:500;font:.65rem system-ui,sans-serif;color:#333;background:rgba(255,255,255,.75);padding:0 5px;pointer-events:none}
 .map-area.e3d-rot #e3d-attr{display:block}
@@ -523,10 +530,12 @@ function bindInput() {
     catcher.addEventListener('contextmenu', e => e.preventDefault());
     catcher.addEventListener('pointerdown', e => {
         if (mode !== 'free') return;
+        if (e.button === 0 && window.AEDetailTool && AEDetailTool.on()) { detailDrag(e); return; }
+        if (e.button === 0 && lassoOn()) { lassoDrag(e); return; }                                   // 1.25.5: Select tool: drag a loop   // 1.25.4: drag out a Detail rectangle instead of panning
         catcher.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); pokeEggs(); userMoved();
         if (ptrs.size === 1) {
             const orbit = e.button === 2 || e.button === 1 || e.ctrlKey || e.metaKey || e.altKey;
-            drag = { orbit, x: e.clientX, y: e.clientY, last: performance.now(), P0: null }; vel.x = vel.y = 0; snapGoal();
+            drag = { orbit, x: e.clientX, y: e.clientY, last: performance.now(), P0: null, t0: performance.now(), sx: e.clientX, sy: e.clientY, btn: e.button }; vel.x = vel.y = 0; snapGoal();
             applyCameraFree(); if (orbit) reanchor();
             if (!orbit) { const [nx, ny] = ndcOf(e), r = rayAt(nx, ny); drag.P0 = pickTerrain(r) || planeHit(r, cam.th * W.ex); }
             catcher.classList.add(orbit ? 'orbit' : 'grabbing');
@@ -552,6 +561,7 @@ function bindInput() {
     });
     const up = e => {
         if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId);
+        if (e.type === 'pointerup' && drag && !drag.orbit && drag.btn === 0 && ptrs.size === 0 && performance.now() - drag.t0 < 600 && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) { try { clickPick(e); } catch (err) { console.warn('earth3d: click', err); } }
         if (ptrs.size === 0) { catcher.classList.remove('grabbing', 'orbit'); if (drag && !drag.orbit && performance.now() - drag.last > 90) { vel.x = vel.y = 0; } drag = null; gesture = null; }
         else if (ptrs.size === 1) { gesture = null; const q = Array.from(ptrs.values())[0]; drag = { orbit: false, x: q.x, y: q.y, last: performance.now(), P0: null }; snapGoal(); applyCameraFree(); const b = catcher.getBoundingClientRect(), r = rayAt((q.x - b.left) / b.width * 2 - 1, -((q.y - b.top) / b.height * 2 - 1)); drag.P0 = pickTerrain(r) || planeHit(r, cam.th * W.ex); }
     };
@@ -561,7 +571,7 @@ function bindInput() {
         const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1), [nx, ny] = ndcOf(e);
         zoomAtNdc(Math.exp(clamp(dy, -400, 400) * 0.0014 * (e.ctrlKey ? 3 : 1)), nx, ny);
     }, { passive: false });
-    catcher.addEventListener('dblclick', e => { if (mode !== 'free') return; userMoved(); const [nx, ny] = ndcOf(e); zoomAtNdc(e.shiftKey ? 2.5 : 0.4, nx, ny); });
+    catcher.addEventListener('dblclick', e => { if (mode !== 'free') return; try { if (drawTool() && AEH.finishDrawing && AEH.finishDrawing()) { e.preventDefault(); return; } } catch (x) {} userMoved(); const [nx, ny] = ndcOf(e); zoomAtNdc(e.shiftKey ? 2.5 : 0.4, nx, ny); });
     document.addEventListener('keydown', onKey);
     document.addEventListener('click', e => {
         if (mode !== 'free') return;
@@ -585,11 +595,124 @@ function moveGesture() {
     snapGoal(); gesture.d = d; gesture.ang = ang; gesture.mx = mx; gesture.my = my; applyCameraFree(); dirty = true;
 }
 function hoverPick(e) {
+    placeGhostAt(e); setCursorFor(e);
     const now = performance.now(); if (now - hudT < 100) return; hudT = now;
     const [nx, ny] = ndcOf(e), h = pickTerrain(rayAt(nx, ny));
     if (!h) { ptrHud = ''; return; }
     const mx = m2wx(h.x), my = m2wz(h.z), el = heightLL(my2lat(my), mx2lng(mx));
     ptrHud = my2lat(my).toFixed(5) + ', ' + mx2lng(mx).toFixed(5) + (el === el ? '  ·  ' + Math.round(el) + ' m' : '');
+}
+/* ---- clicking in free 3D: place with the active tool (a marker, path points ...), or select a pin / line of your places ----
+   While a drawing tool is on, a ring and a vertical line on the ground show where a click will land. */
+let ghost = null;
+function lassoOn() { try { return !!(AEH.lassoOn && AEH.lassoOn()); } catch (e) { return false; } }
+function projLL(lat, lng) {                       // lat/lng -> pixel in the 3D view (relative to the canvas), null behind the camera
+    tmpV.set(wx(lng2mx(lng)), groundLL(lat, lng) * W.ex, wz(lat2my(lat))).project(camera); if (!(tmpV.z < 1 && tmpV.z > -1)) return null;
+    return [(tmpV.x * .5 + .5) * viewW, (-tmpV.y * .5 + .5) * viewH];
+}
+/* 1.25.5: the Select tool in 3D: drag a loop on the screen, whatever has a point inside it is selected */
+function lassoDrag(e) {
+    e.preventDefault(); e.stopPropagation(); const cb = catcher.getBoundingClientRect(), mb = mapAreaEl.getBoundingClientRect();
+    const rel = ev => [ev.clientX - cb.left, ev.clientY - cb.top], pts = [rel(e)], add = e.shiftKey;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.style.cssText = 'position:absolute;z-index:6;pointer-events:none;left:' + (cb.left - mb.left) + 'px;top:' + (cb.top - mb.top) + 'px;width:' + cb.width + 'px;height:' + cb.height + 'px';
+    const pg = document.createElementNS('http://www.w3.org/2000/svg', 'polygon'); pg.setAttribute('fill', 'rgba(101,163,13,.12)'); pg.setAttribute('stroke', '#65a30d'); pg.setAttribute('stroke-width', '2'); pg.setAttribute('stroke-dasharray', '5 5'); svg.appendChild(pg); mapAreaEl.appendChild(svg);
+    const mv = ev => { const p = rel(ev), l = pts[pts.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) < 3) return; pts.push(p); pg.setAttribute('points', pts.map(q => q.join(',')).join(' ')); };
+    const done = ev => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', done); window.removeEventListener('pointercancel', done); svg.remove();
+        if (!lassoOn()) return; try { AEH.lassoDone(pts, add, projLL); } catch (x) { console.warn('earth3d: select', x); } };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', done); window.addEventListener('pointercancel', done);
+}
+const detailOn = () => { try { return !!(window.AEDetailTool && AEDetailTool.on()); } catch (e) { return false; } };
+const groundTool = () => drawTool() || (detailOn() ? 'detail' : null);       // 1.25.6: the Detail tool gets the same ground-following ring as the drawing tools
+function drawTool() { try { return AEH.drawingTool ? AEH.drawingTool() : null; } catch (e) { return null; } }
+function ensureGhost() {
+    if (ghost || !THREE || !scene) return ghost;
+    const g = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: .95, depthTest: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.72, 1, 48), mat); ring.rotation.x = -Math.PI / 2; ring.renderOrder = 20;
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(.18, 20), mat); dot.rotation.x = -Math.PI / 2; dot.renderOrder = 20;
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 3.2, 0], 3)); const line = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xffd400, depthTest: false })); line.renderOrder = 20;
+    g.add(ring, dot, line); g.visible = false; g.frustumCulled = false; scene.add(g); ghost = g; return g;
+}
+let ghostSeen = false;
+function ghostTick() {                                   // the moment a tool is chosen the ring appears in the middle of the view (the pointer may be over the toolbar); it follows the pointer once that moves over the 3D view
+    if (mode !== 'free') return; const on = !!groundTool(); if (!on) { ghostSeen = false; if (ghost && ghost.visible) { ghost.visible = false; dirty = true; } return; }
+    if (!ghostSeen) placeGhostAt(null);
+}
+function placeGhostAt(e) {
+    if (mode !== 'free' || !groundTool()) { ghostSeen = false; if (ghost && ghost.visible) { ghost.visible = false; dirty = true; } return; }
+    if (e) ghostSeen = true;
+    const gh = ensureGhost(); if (!gh) return; const [nx, ny] = e ? ndcOf(e) : [0, 0], h = pickTerrain(rayAt(nx, ny));
+    if (!h) { gh.visible = false; return; }
+    const d = Math.hypot(h.x - camera.position.x, h.y - camera.position.y, h.z - camera.position.z), sc = Math.max(.5, d * .012);
+    gh.position.set(h.x, h.y, h.z); gh.scale.setScalar(sc); gh.visible = true; dirty = true;
+    try { draftTick(); } catch (e2) {}
+    const lat = my2lat(m2wz(h.z)), lng = mx2lng(m2wx(h.x)); ptrHud = (drawTool() ? 'Click to place here: ' : 'Drag from here to draw the Detail rectangle: ') + lat.toFixed(5) + ', ' + lng.toFixed(5);
+}
+/* 1.25.3: the path / polygon / measure being drawn, as a yellow line draped on the ground (the 2D preview is under the 3D view) */
+let draft = null, draftOverride = null;
+function llAt(e) { const [nx, ny] = ndcOf(e), h = pickTerrain(rayAt(nx, ny)); return h ? [my2lat(m2wz(h.z)), mx2lng(m2wx(h.x))] : null; }
+function detailDrag(e) {
+    e.preventDefault(); e.stopPropagation(); const a = llAt(e); if (!a) return; let b = a;
+    const box = () => [[a[0], a[1]], [a[0], b[1]], [b[0], b[1]], [b[0], a[1]], [a[0], a[1]]];
+    const mv = ev => { const q = llAt(ev); if (q) b = q; draftOverride = box(); try { draftTick(); } catch (x) {} };
+    const up = ev => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); const q = llAt(ev); if (q) b = q; draftOverride = null; try { draftTick(); } catch (x) {}
+        if (Math.abs(b[0] - a[0]) < 1e-6 || Math.abs(b[1] - a[1]) < 1e-6) return; try { AEDetailTool.create([Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]); } catch (x) {} };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+}
+function draftTick() {
+    if (!THREE || !scene) return; const tool = drawTool(); let pts = [];
+    try { pts = (tool && mode === 'free' && AEH.drawingPoints) ? AEH.drawingPoints() : []; } catch (e) {}
+    if (draftOverride) pts = draftOverride; else if (pts.length && ghost && ghost.visible) pts = pts.concat([[my2lat(m2wz(ghost.position.z)), mx2lng(m2wx(ghost.position.x))]]);
+    if (!draftOverride && pts.length > 2 && /poly|area/i.test(tool || '')) pts = pts.concat([pts[0]]);
+    if (!draft) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 4000), 3)); g.setDrawRange(0, 0);
+        draft = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffd400, depthTest: false, transparent: true })); draft.renderOrder = 21; draft.frustumCulled = false; scene.add(draft); }
+    { let col = '#4d7c0f'; if (draftOverride) col = '#c92525'; else try { if (AEH.drawingColor) col = AEH.drawingColor() || col; } catch (e) {} if (draft.userData.col !== col) { draft.userData.col = col; draft.material.color.set(col); } }   // 1.25.5: the line's own colour, as the 2D preview
+    const A = draft.geometry.attributes.position.array; let n = 0;
+    const put = (la, ln) => { if (n >= 4000) return; const y = groundLL(la, ln) * W.ex; A[n * 3] = (lng2mx(ln) - W.ox) * W.k; A[n * 3 + 1] = (y === y ? y : 0) + .3; A[n * 3 + 2] = -(lat2my(la) - W.oy) * W.k; n++; };
+    for (let i = 0; i < pts.length; i++) { if (!i) { put(pts[0][0], pts[0][1]); continue; } const a = pts[i - 1], b = pts[i], k = 24; for (let j = 1; j <= k; j++) put(a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k); }
+    if (n === 1) n = 0; draft.geometry.setDrawRange(0, n); draft.geometry.attributes.position.needsUpdate = true; draft.visible = n > 1; dirty = true;
+}
+function distSeg(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, t = l2 ? clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1) : 0; return Math.hypot(px - (ax + t * dx), py - (ay + t * dy)); }
+function clickPick(e) {
+    const b = catcher.getBoundingClientRect(), cx = e.clientX - b.left, cy = e.clientY - b.top;
+    if (drawTool()) {                                                                  // a tool is on: the click lands on the ground under the pointer
+        const [nx, ny] = ndcOf(e), h = pickTerrain(rayAt(nx, ny)); if (!h) return;
+        if (AEH.clickAt) AEH.clickAt(my2lat(m2wz(h.z)), mx2lng(m2wx(h.x)), e); return;
+    }
+    if (!P.places || !AEH.selectPlace) return;
+    const best = placeAt(cx, cy); if (best != null) AEH.selectPlace(best);
+}
+/* the pin or line of your places under a screen point (pins first, within 18 px; then lines, within 9 px), or null */
+function pinRect(el) {                                  // 1.25.3: the whole drawn pin (icon and label overflow the pin element, so its own box only covered the lower half)
+    const r = el.getBoundingClientRect(), u = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    for (const c of el.querySelectorAll('*')) { const q = c.getBoundingClientRect(); if (!q.width || !q.height) continue; u.left = Math.min(u.left, q.left); u.top = Math.min(u.top, q.top); u.right = Math.max(u.right, q.right); u.bottom = Math.max(u.bottom, q.bottom); }
+    u.width = u.right - u.left; u.height = u.bottom - u.top; return u;
+}
+function placeAt(cx, cy) {
+    let best = null, bd = 18;
+    const cb = catcher.getBoundingClientRect();
+    for (const p of pinList) {
+        if (!p.shown) continue; let d = Math.hypot((p.sx || 0) - cx, (p.sy || 0) - cy);
+        try { const r = pinRect(p.el); if (r.width && r.height) { const px = cx + cb.left, py = cy + cb.top; if (px >= r.left - 3 && px <= r.right + 3 && py >= r.top - 3 && py <= r.bottom + 3) d = Math.min(d, 1 + Math.hypot(px - (r.left + r.right) / 2, py - (r.top + r.bottom) / 2) * .01); } } catch (e) {}   // anywhere on the drawn marker (icon and label)
+        if (d < bd) { bd = d; best = p.id; }
+    }
+    if (best == null) {
+        bd = 9;
+        for (const l of lineList) {
+            const dn = l.userData.dense; if (!dn) continue; let prev = null;
+            for (let i = 0; i < dn.length; i += 1) {
+                tmpV.set(wx(dn[i][0]), groundLL(dn[i][2], dn[i][3]) * W.ex, wz(dn[i][1])).project(camera); const ok = tmpV.z < 1 && tmpV.z > -1, q = ok ? [(tmpV.x * .5 + .5) * viewW, (-tmpV.y * .5 + .5) * viewH] : null;
+                if (prev && q) { const d = distSeg(cx, cy, prev[0], prev[1], q[0], q[1]); if (d < bd) { bd = d; best = l.userData.id; } }
+                prev = q;
+            }
+        }
+    }
+    return best;
+}
+let curT = 0, curState = '';
+function setCursorFor(e) {                                    // a pointer over something you can select, a cross while a drawing tool is on (as on the 2D map)
+    const now = performance.now(); if (now - curT < 70) return; curT = now; let c = '';
+    if (drawTool() || lassoOn() || detailOn()) c = 'crosshair'; else if (P.places && AEH.selectPlace) { const b = catcher.getBoundingClientRect(); if (placeAt(e.clientX - b.left, e.clientY - b.top) != null) c = 'pointer'; }
+    if (c !== curState) { curState = c; catcher.style.cursor = c; }
 }
 function onKey(e) {
     if (mode !== 'free' || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -618,6 +741,16 @@ function resetView() { reanchor(); goal.heading = cam.heading + angDiff(cam.head
    The #map container is made a square big enough to cover the visible area and turned with CSS about its centre.
    Leaflet is told how to read the mouse, markers and labels are turned back upright, panning is done here. */
 let bearing = 0, rotAnim = 0, panDrag = null, panSwallow = false, savedDragging = false;
+/* Markers and tooltips are turned back upright by the CSS `rotate` property. That turn is applied AFTER Leaflet's own translate3d, so it also swung the translation round the origin and the markers drifted off their places
+   (paths, which are drawn inside the map, were fine). The fix: the transform origin of such an element is set to the point that must stay put: its place on the map plus its anchor (a pin's tip) or its centre (a tooltip). */
+function aeOrigin(el) {
+    const p = el._leaflet_pos; if (!p || !el.classList) return; let ax = 0, ay = 0;
+    if (el.classList.contains('leaflet-marker-icon')) { const ml = parseFloat(el.style.marginLeft), mt = parseFloat(el.style.marginTop); ax = isFinite(ml) ? -ml : 0; ay = isFinite(mt) ? -mt : 0; }
+    else if (el.classList.contains('leaflet-tooltip')) { ax = el.offsetWidth / 2; ay = el.offsetHeight / 2; } else return;
+    el.style.transformOrigin = (p.x + ax) + 'px ' + (p.y + ay) + 'px';
+}
+if (window.L && L.Marker && !L.Marker.prototype._aeOrigin) { const sp = L.Marker.prototype._setPos; L.Marker.prototype._aeOrigin = true; L.Marker.prototype._setPos = function () { const r = sp.apply(this, arguments); if (this._icon) aeOrigin(this._icon); return r; }; }
+if (window.L && L.Tooltip && !L.Tooltip.prototype._aeOrigin) { const sp = L.Tooltip.prototype._setPosition; L.Tooltip.prototype._aeOrigin = true; L.Tooltip.prototype._setPosition = function () { const r = sp.apply(this, arguments); if (this._container) aeOrigin(this._container); return r; }; }
 const attrEl = document.createElement('div'); attrEl.id = 'e3d-attr'; mapAreaEl.appendChild(attrEl);
 const isRot = () => Math.abs(bearing) > 0.01;
 function measureRot() {
@@ -629,7 +762,7 @@ function setBearing(deg) {
     const wasRot = isRot(); bearing = ((deg + 180) % 360 + 360) % 360 - 180; if (Math.abs(bearing) < 0.01) bearing = 0;
     const nowRot = isRot();
     if (nowRot !== wasRot) {
-        if (nowRot) { measureRot(); savedDragging = map.dragging.enabled(); map.dragging.disable(); attrEl.textContent = (document.querySelector('#map .leaflet-control-attribution') || {}).textContent || ''; }
+        if (nowRot) { try { map.eachLayer(l => { if (l._icon) aeOrigin(l._icon); if (l._tooltip && l._tooltip._container) aeOrigin(l._tooltip._container); }); } catch (e) {} measureRot(); savedDragging = map.dragging.enabled(); map.dragging.disable(); attrEl.textContent = (document.querySelector('#map .leaflet-control-attribution') || {}).textContent || ''; }
         mapAreaEl.classList.toggle('e3d-rot', nowRot);
         if (!nowRot && savedDragging) map.dragging.enable();
         try { map.invalidateSize({ animate: false }); } catch (e) {}
@@ -887,9 +1020,9 @@ async function enter() {
     busyEl.style.display = 'none';
     try { ensureEngine(); } catch (e) { console.error(e); showToast('3D view needs WebGL, which this browser could not start. Check that hardware acceleration is on (Edge: Settings > System and performance; Chrome: Settings > System) or try another browser.', 'fa-triangle-exclamation', { error: true, duration: 9000 }); return; }
     if (mode !== 'off') return;
-    if (document.querySelector('.map-tool.active')) { const c = document.getElementById('draw-status-cancel'); if (c) c.click(); }
+    /* 1.25.5: every tool (point tools and Select) keeps working in 3D: nothing is cancelled on entering */
     const h0 = -bearing * D2R; cancelAnimationFrame(rotAnim); setBearing(0);        // a rotated 2D map opens in 3D with the same heading
-    stopEggs();                                                                      // eggs do not run in 3D: remove any that are out
+    stopEggs(true);                                                                  // eggs do not run in 3D: remove any that are out (the Dogfight stays: it has 3D planes; enter() always ends in the free camera)
     refreshBase(); checkTerrain(true); resize();
     leafletToCam(); cam.heading = goal.heading = h0; snapGoal();
     leafletHandlers(false); mode = 'free'; setClasses();
@@ -919,6 +1052,7 @@ function userMoved() {}
 document.addEventListener('click', e => {
     if (e.__e3dReplay || !e.target.closest) return;
     const t = e.target.closest('.map-tool'); if (!t || t.dataset.noNorth) return;
+    if (mode === 'free') return;                                                   // placemark, path, polygon, measure, route, link and Select all work on the 3D ground: stay in 3D (1.25.5: Select too)
     if (mode === 'free') { e.stopImmediatePropagation(); e.preventDefault(); showToast('Switched to the top-down view so you can draw', 'fa-pen-ruler'); goFlat(() => replay(t)); }
     else if (mode === 'off' && isRot()) { e.stopImmediatePropagation(); e.preventDefault(); showToast('Turned the map back to north so you can draw', 'fa-pen-ruler'); animateBearing(0, 300, () => replay(t)); }
 }, true);
@@ -927,16 +1061,17 @@ map.on('movestart', () => {});
 
 /* ---------- Easter eggs are switched off while 3D is on or the map is rotated (they are flat, north-up drawings) ---------- */
 const eggsBlocked = () => mode !== 'off' || isRot();
+const skyOk = () => mode !== 'off' && !isRot();                                    // 1.22.1: the Dogfight draws its own 3D planes in the free camera, so it is not switched off there
 function eggActive() {
     try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) return true; } catch (e) {}
     try { if (window.SkyDogfight && SkyDogfight.isRunning()) return true; } catch (e) {}
     try { if (window.CarEgg && CarEgg.debug && typeof CarEgg.debug.scene === 'function' && CarEgg.debug.scene()) return true; } catch (e) {}
     return false;
 }
-function stopEggs() {
+function stopEggs(keepSky) {
     let any = false;
     try { if (window.DinoEgg && DinoEgg.scenes && DinoEgg.scenes().length) { DinoEgg.clear(); any = true; } } catch (e) {}
-    try { if (window.SkyDogfight && SkyDogfight.isRunning()) { SkyDogfight.stop(); any = true; } } catch (e) {}
+    try { if (!keepSky && !skyOk() && window.SkyDogfight && SkyDogfight.isRunning()) { SkyDogfight.stop(); any = true; } } catch (e) {}
     try { if (window.CarEgg && CarEgg.debug && CarEgg.debug.scene && CarEgg.debug.scene()) { CarEgg.stop(); any = true; } } catch (e) {}
     return any;
 }
@@ -944,7 +1079,7 @@ let eggToastT = 0;
 setInterval(() => {
     if (!eggsBlocked()) return;
     try { if (window.DinoEgg && DinoEgg.touch) DinoEgg.touch(); } catch (e) {}                         // keep the idle triggers from firing
-    try { SkyDogfight.debug.setLastActivity(Date.now()); } catch (e) {}
+    try { if (!skyOk()) SkyDogfight.debug.setLastActivity(Date.now()); } catch (e) {}
     if (stopEggs()) { const t = performance.now(); if (t - eggToastT > 4000) { eggToastT = t; showToast(mode !== 'off' ? 'Easter eggs are off in 3D' : 'Easter eggs are off while the map is rotated', 'fa-dragon'); } }
 }, 200);
 
@@ -955,7 +1090,9 @@ function checkTerrain(force) {
     if (force || sig !== lastSig) { lastSig = sig; cellCache = new Map(); terrainGen++; dirty = true; rebuildBuildingsSoon(); renderPanelSoon(); }
 }
 let slowT = 0;
+let ghostT = 0;
 function frame(t) {
+    if (t - ghostT > 150) { ghostT = t; try { ghostTick(); } catch (e) {} try { draftTick(); } catch (e) {} }
     rafId = 0; if (mode === 'off') return;
     rafId = requestAnimationFrame(frame);
     const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t; frameNo++;
@@ -1175,7 +1312,8 @@ function osmParserFactory() {
             if (cur.length) chunks.push(cur);
             return await Promise.all(chunks.map(ch => new Promise((ok, bad) => {
                 const w = new Worker(url); ws.push(w);
-                w.onmessage = e => { const m = e.data; if (m.d) onBytes(m.d); else if (m.ok) ok(m.ok); else if (m.err) bad(new Error(m.err)); };
+                let wd = null; const arm = () => { clearTimeout(wd); wd = setTimeout(() => bad(new Error('a child worker stopped answering')), 15000); }; arm();      // no progress for 15 s: give up on the parallel pass, the caller reads the blocks itself
+                w.onmessage = e => { arm(); const m = e.data; if (m.ok || m.err) clearTimeout(wd); if (m.d) onBytes(m.d); else if (m.ok) ok(m.ok); else if (m.err) bad(new Error(m.err)); };
                 w.onerror = ev => bad(new Error((ev && ev.message) || 'child worker failed')); w.postMessage({ file, blocks: ch, NI });
             })));
         } finally { ws.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
@@ -1278,7 +1416,9 @@ async function parseOsm(file, progress, opts) {
         try {
             url = URL.createObjectURL(new Blob([osmWorkerSource()], { type: 'application/javascript' })); w = new Worker(url);
             return await new Promise((ok, bad) => {
-                w.onmessage = e => { if (e.data.p) progress(e.data.p); else if (e.data.done) ok(e.data.done); else if (e.data.err) { parserFailed = true; bad(new Error(e.data.err)); } };
+                let heard = false, wd = setTimeout(() => { if (!heard) bad(new Error('the reader thread did not start')); }, 7000);      // a worker that never answers (blocked, or a browser that cannot run it) used to leave the progress at 0% forever: read on the main thread instead
+                const stop = () => clearTimeout(wd); const ok0 = ok, bad0 = bad; ok = v => { stop(); ok0(v); }; bad = v => { stop(); bad0(v); };
+                w.onmessage = e => { heard = true; if (e.data.p) progress(e.data.p); else if (e.data.done) ok(e.data.done); else if (e.data.err) { parserFailed = true; bad(new Error(e.data.err)); } };
                 w.onerror = ev => bad(new Error(ev.message || 'worker failed')); w.postMessage({ file, tracks: !!(opts && opts.tracks), cores: window.__osmCores });
             });
         } catch (e) { if (parserFailed) throw e; console.warn('earth3d: worker unavailable, reading on the main thread', e); }
@@ -1341,9 +1481,11 @@ function buildChunk(key) {
         const rings = [b.pts].concat(b.holes || []);
         const loc = rings.map(p => { const n = p.length / 2, a = new Float64Array(n * 2), g = new Float64Array(n); for (let i = 0; i < n; i++) { a[i * 2] = lng2mx(p[i * 2 + 1]) - cx; a[i * 2 + 1] = lat2my(p[i * 2]) - cy; g[i] = groundLL(p[i * 2], p[i * 2 + 1]); } return { e: a, g }; });   // e: east, north (merc, relative to the cell centre)
         let gLo = 1e9, gHi = -1e9; loc[0].g.forEach(v => { if (v < gLo) gLo = v; if (v > gHi) gHi = v; });     // highest ground under the footprint carries the roof, the walls reach down to the lowest
-        const roof = gHi + b.h * sc, floor = b.mh > 0 ? gHi + b.mh * sc : gLo - 1.5;
+        const dmg = b.dmg | 0;                                  // 1.23.0 raid damage: 1 scorched, 2 rubble (set through Earth3D.buildings.damage)
+        const roof = gHi + (dmg === 2 ? Math.max(.8, b.h * sc * .07) : b.h * sc), floor = b.mh > 0 && dmg !== 2 ? gHi + b.mh * sc : gLo - 1.5;
         let rgb = b.col; if (rgb < 0) { const j = ((b.id * 2654435761) >>> 0) % 1000 / 1000; const s = 0.88 + j * 0.2; c3.setRGB(0.62 * s, 0.59 * s, 0.55 * s); } else c3.setHex(rgb).convertSRGBToLinear();
         if (rgb < 0) { /* already linear-ish */ }
+        if (dmg === 2) c3.setRGB(.07, .06, .055); else if (dmg === 1) c3.setRGB(c3.r * .38, c3.g * .33, c3.b * .3);
         const area = e => { let s = 0, n = e.length / 2; for (let i = 0; i < n; i++) { const j = (i + 1) % n; s += e[i * 2] * e[j * 2 + 1] - e[j * 2] * e[i * 2 + 1]; } return s; };
         const oriented = loc.map((r, q) => { const ccw = area(r.e) > 0; const wantCcw = q === 0; const n = r.e.length / 2, order = []; for (let i = 0; i < n; i++) order.push(i); if (ccw !== wantCcw) order.reverse(); return { r, order }; });
         for (const { r, order } of oriented) {                 // walls (outer ring CCW, holes CW, so normals face away from the solid)
@@ -1433,7 +1575,7 @@ function makeLine(item) {
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
     const col = new THREE.Color(item.color || '#4d7c0f').convertSRGBToLinear();
     const mat = new THREE.ShaderMaterial({ vertexShader: LINE_VS, fragmentShader: LINE_FS, side: THREE.DoubleSide, uniforms: { uColor: { value: new THREE.Vector3(col.r, col.g, col.b) }, uWidth: { value: clamp(Number(item.w) || 3, 2, 10) }, uFocal: { value: focalPx }, uLift: { value: 1.2 } } });
-    const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.userData = { cx, cy, id: item.id };
+    const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.userData = { cx, cy, id: item.id, dense: dense.map(d => [d[0], d[1], d[2], d[3]]) };
     return mesh;
 }
 function placePlaceMesh(mesh) { mesh.position.set(wx(mesh.userData.cx), 0, wz(mesh.userData.cy)); mesh.scale.set(W.k, W.ex, W.k); mesh.updateMatrix(); }
@@ -1448,13 +1590,18 @@ function rebuildPlaces(list) {
         else if (it.lat != null && pins < 2500) {
             const el = document.createElement('div'); el.className = 'e3d-pin'; el.style.display = 'none';
             const ic = /^fa-[a-z0-9-]+$/.test(it.icon || '') ? '<i class="fas ' + it.icon + '"></i>' : '';
+            let mk = null; if (it.type === 'placemark' && AEH.markerHTML) { try { mk = AEH.markerHTML(it.icon, it.color, it.rr, it.rt); } catch (e) {} }     // 1.25.5: the same icon as the 2D map
+            if (mk && mk.html) {
+                el.classList.add('e3d-ic');
+                el.innerHTML = '<div class="e3d-icon" style="left:' + (-mk.anchor[0]) + 'px;top:' + (-mk.anchor[1]) + 'px;width:' + mk.size[0] + 'px;height:' + mk.size[1] + 'px">' + mk.html + '</div>' + (it.lbl && it.name ? '<div class="e3d-lab" style="left:' + (mk.size[0] - mk.anchor[0] + 4) + 'px">' + escHtml(it.name) + '</div>' : '');
+            } else
             el.innerHTML = '<div class="e3d-dot" style="--c:' + escHtml(it.color || '#4d7c0f') + '">' + ic + '</div>' + (it.lbl && it.name ? '<div class="e3d-lab">' + escHtml(it.name) + '</div>' : '');
             pinsEl.appendChild(el); pinList.push({ el, id: it.id, kind: it.type, mx: lng2mx(it.lng), my: lat2my(it.lat), h: groundLL(it.lat, it.lng), shown: false, occ: false, hasLab: !!(it.lbl && it.name) }); pins++;
         }
     }
     applyHover(); dirty = true;
 }
-function placesSig(list) { let s = list.length + ':'; for (const p of list) s += p.id + '|' + (p.name || '') + '|' + p.color + '|' + (p.lbl ? 1 : 0) + '|' + (p.icon || '') + '|' + (p.pts ? p.pts.length + ',' + pointLL(p.pts[0]) + ',' + pointLL(p.pts[p.pts.length - 1]) + ',' + p.w : p.lat + ',' + p.lng) + ';'; return s; }
+function placesSig(list) { let s = list.length + ':'; for (const p of list) s += p.id + '|' + (p.name || '') + '|' + p.color + '|' + (p.rr || 0) + ',' + (p.rt || 0) + '|' + (p.lbl ? 1 : 0) + '|' + (p.icon || '') + '|' + (p.pts ? p.pts.length + ',' + (p.pts.length <= 12 ? p.pts.map(pointLL).join('/') : pointLL(p.pts[0]) + ',' + pointLL(p.pts[p.pts.length - 1])) + ',' + p.w : p.lat + ',' + p.lng) + ';'; return s; }
 function syncPlaces(force) {
     if (!placeGroup || !AEH.getPlaces || mode !== 'free' && !force) return;
     let list = []; try { list = AEH.getPlaces() || []; } catch (e) {}
@@ -1494,7 +1641,7 @@ function updatePins() {
         ok = ok && !p.occ;
         if (!ok) { if (p.shown) { p.el.style.display = 'none'; p.shown = false; } continue; }
         if (!p.shown) { p.el.style.display = ''; p.shown = true; }
-        p.el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
+        p.sx = sx; p.sy = sy; p.el.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
         if (p.hasLab) { const near = dist < 12000; if (p.near !== near) { p.near = near; p.el.classList.toggle('e3d-nolab', !near); } }
     }
 }
@@ -1567,9 +1714,53 @@ const overlayApi = {
 };
 /* EGG-HOOK:END overlay */
 
+
+/* ============================ buildings hook for the Tasmania what-if raids (tas-raid-egg/tas-raid-egg.js, 1.23.0) ============================
+   count(); near(lat,lng,radiusM) -> [{ i, lat, lng (centroid), pts (lat,lng pairs), h, dmg }]; damage(indices, level 0|1|2) re-meshes the touched cells; reset() clears all damage. */
+const buildingsApi = {
+    count: () => osm.count,
+    near(lat, lng, rM) {
+        const out = [], dLa = rM / 111320, dLo = rM / (111320 * Math.cos(lat * D2R)), y0 = Math.floor((lat - dLa) / CELL), y1 = Math.floor((lat + dLa) / CELL), x0 = Math.floor((lng - dLo) / CELL), x1 = Math.floor((lng + dLo) / CELL);
+        for (let iy = y0; iy <= y1; iy++) for (let ix = x0; ix <= x1; ix++) {
+            const l = osm.grid.get(iy * 100000 + ix); if (!l) continue;
+            for (const bi of l) {
+                const b = osm.buildings[bi]; if (!b || !b.pts) continue; const n = b.pts.length / 2; let sa = 0, so = 0; for (let k = 0; k < n; k++) { sa += b.pts[k * 2]; so += b.pts[k * 2 + 1]; }
+                const cla = sa / n, clo = so / n; if (Math.abs(cla - lat) > dLa || Math.abs(clo - lng) > dLo) continue;
+                out.push({ i: bi, lat: cla, lng: clo, pts: b.pts, h: b.h || 6, dmg: b.dmg | 0 });
+            }
+        }
+        return out;
+    },
+    damage(list, level) {
+        const keys = new Set();
+        for (const i of list) { const b = osm.buildings[i]; if (!b || !b.pts) continue; b.dmg = level; keys.add(cellKey(b.pts[0], b.pts[1])); }
+        keys.forEach(k => { const c = chunks.get(k); if (c) { disposeChunk(c); chunks.delete(k); } }); dirty = true;
+    },
+    reset() { const keys = new Set(); osm.buildings.forEach(b => { if (b && b.dmg) { b.dmg = 0; keys.add(cellKey(b.pts[0], b.pts[1])); } }); keys.forEach(k => { const c = chunks.get(k); if (c) { disposeChunk(c); chunks.delete(k); } }); dirty = true; return keys.size; }
+};
+
+/* ============================ camera hook for the egg camera (EggFocus, 1.21.0) ============================
+   cam.get() -> { lat, lng, range (m), heading (deg, compass: the way the camera faces), pitch (deg from straight down) }; cam.goto({lat,lng,alt,range,heading,pitch}) sets the GOAL, the camera glides to it
+   (only in free 3D; returns false otherwise). The user's own drag / wheel still win: set range and pitch once, then only the position and heading each frame. */
+const camApi = {
+    get: () => ({ lat: my2lat(cam.ty), lng: mx2lng(cam.tx), range: cam.range, heading: ((cam.heading / D2R) % 360 + 360) % 360, pitch: cam.pitch / D2R }),
+    goto(o) {
+        if (mode !== 'free') return false; vel.x = vel.y = 0;
+        if (o.lat != null && o.lng != null) { goal.tx = lng2mx(o.lng); goal.ty = lat2my(o.lat); goal.th = groundMerc(goal.tx, goal.ty); }
+        if (o.alt != null && o.lat != null) goal.th += o.alt * (W.k / Math.cos(clamp(o.lat, -85, 85) * D2R)) / W.ex;   // aim at the aircraft itself (height in drawn metres), not the ground under it
+        if (o.range != null) goal.range = Math.max(MIN_RANGE, o.range);
+        if (o.heading != null) goal.heading = cam.heading + angDiff(cam.heading, o.heading * D2R);
+        if (o.pitch != null) goal.pitch = clamp(o.pitch * D2R, 0.0005, 1.5);
+        dirty = true; return true;
+    }
+};
+
 /* ============================ public API ============================ */
 window.Earth3D = {
-    overlay: overlayApi,
+    overlay: overlayApi, cam: camApi, buildings: buildingsApi,
+    refreshPlaces: () => { try { syncPlaces(true); } catch (e) {} },      // 1.25.6: redraw the places now (the Detail rectangle follows the pointer)
+    pick: (x, y) => { if (mode !== 'free' || !camera || !catcher) return null; const q = llAt({ clientX: x, clientY: y }); return q ? { lat: q[0], lng: q[1] } : null; },   // 1.25.6: lat/lng of the terrain under a client pixel
+    project: (lat, lng) => { if (mode !== 'free' || !camera || !catcher) return null; const q = projLL(lat, lng); if (!q) return null; const b = catcher.getBoundingClientRect(); return { x: b.left + q[0], y: b.top + q[1] }; },   // 1.25.5: client pixel of a lat/lng in the free 3D view (the Detail box connector)
     version: 1, enter: () => enter(), leave: () => leave(), toggle: () => (mode === 'off' ? enter() : leave()), isOn: () => mode !== 'off', mode: () => mode,
     renderPanel, loadOsmFiles, osmInfo: () => ({ count: osm.count, name: osm.name, bbox: osm.bbox ? Object.assign({}, osm.bbox) : null }), pickOsm: () => osmInput.click(),
     flyToBuildings: async () => { if (!osm.bbox) return false; if (mode === 'off') await enter(); flyTo((osm.bbox.la0 + osm.bbox.la1) / 2, (osm.bbox.lo0 + osm.bbox.lo1) / 2, 2500); return true; }, removeOsm: () => clearOsm(), flyTo, setHover, setBearing: d => setBearing(d), bearing: () => bearing,

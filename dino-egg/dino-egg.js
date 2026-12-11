@@ -1979,6 +1979,7 @@ function set(o){
 return {
   init,destroy,set,touch,resize:resizeCanvas,
   spawn:spawnScene,clear:()=>clearScenes(true),dieAll,isDying:()=>scenes.length>0&&scenes.every(sc=>sc.dying||sc.ended),isKilled:eggKilled,clearRemains:()=>clearDecals(),
+  focusObjects:()=>{const r=[];for(const sc of scenes)for(const a of sc.actors){if(a.gone||a.sx==null)continue;r.push({ref:a,label:a.sp&&a.sp.name||'Dinosaur',sub:a.dead?'down':(a.role||''),sx:a.sx,sy:a.sy,r:Math.max(a.hPx||0,a.wPx||0)*.55+8,vis:!!a.vis,hdg:90+(a.hRad||0)*180/Math.PI,zlim:[Math.ceil(zoomTrigger-.7),99]});}return r;},
   scenes:()=>scenes,actors:()=>{const r=[];for(const sc of scenes)for(const a of sc.actors)if(!a.gone)r.push(a);return r;},
   latLngOf:a=>a.sc.toLatLng(a.x,a.y),
   notice,describe,roleOf,spriteSrc,highlight:a=>{highlight=a;},isHeld:a=>held===a,

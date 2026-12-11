@@ -36,7 +36,7 @@
 
     /* ------------------------------------------------------------------ settings ------------------------------------------------------------------ */
     const SKEY = 'ae.scegg.v1';
-    const DEF = { on: true, maxZ: 10, brd: 'random', eg: ['acanthus', 'acanthus', 'fleur'], pe: 'random', ps: ['same', 'same', 'same', 'same'], sf: 'leather', col: '#1b140d', rough: 1,
+    const DEF = { on: true, maxZ: 10, brd: 'random', eg: ['acanthus', 'acanthus', 'fleur'], pe: 'random', ps: ['same', 'same', 'same', 'same'], sf: 'leather', wf: 'cascade', col: '#1b140d', rough: 1,
         sh: true, cr: true, stn: true, cu: false, z0: 0, z1: 7, za: true, chr: true, chs: 'rand', mon: true, pal: 'fit', bg: true, str: 1, out: 0, nimg: 7, isz: .4, gap: 10, epull: .2 };
     const S = JSON.parse(JSON.stringify(DEF));
     try { const q = JSON.parse(lsGet(SKEY) || '{}'); for (const k in DEF) if (q[k] !== undefined && typeof q[k] === typeof DEF[k] && (!Array.isArray(DEF[k]) || (Array.isArray(q[k]) && q[k].length === DEF[k].length))) S[k] = q[k]; } catch (e) {}
@@ -84,7 +84,7 @@
 
     /* ------------------------------------------------------------------ the frame (border + paper), ported from tasmania-map.html ------------------------------------------------------------------ */
     const css = document.createElement('style'); css.id = 'sc-egg-css';
-    css.textContent = '#sc-frame{position:absolute;inset:0;z-index:901;pointer-events:none}#sc-frame svg{display:block;position:absolute;inset:0}'
+    css.textContent = '#sc-fall{position:absolute;inset:0;z-index:900;pointer-events:none}#sc-frame{position:absolute;inset:0;z-index:901;pointer-events:none}#sc-frame svg{display:block;position:absolute;inset:0}'
         + '.leaflet-pane.scegg-pane{pointer-events:none}.scegg-monster{pointer-events:none!important;filter:drop-shadow(0 0 6px var(--sc-glow,rgba(60,40,20,.3)));opacity:.97}'
         + '.editor-panel.sc-panel{z-index:1601;transition:transform .3s cubic-bezier(.4,0,.2,1),visibility 0s linear .3s;visibility:hidden}.editor-panel.sc-panel.open{visibility:visible;transition:transform .3s cubic-bezier(.4,0,.2,1),visibility 0s}'
         + '.sc-panel .sc-f{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}.sc-panel .sc-f>span{font-size:.72rem;color:var(--text-2)}.sc-panel .sc-f select,.sc-panel .sc-f input[type=number],.sc-panel .sc-f input[type=color]{width:100%;box-sizing:border-box}'
@@ -93,6 +93,7 @@
         + '.sc-panel .editor-panel-footer .btn{padding:8px 10px;font-size:.78rem}'
         + '.leaflet-container.sc-hold .leaflet-tile-pane{opacity:0}.leaflet-container.sc-hold-t .leaflet-tile-pane{transition:opacity .6s ease}';
     document.head.appendChild(css);
+    const fall = document.createElement('canvas'); fall.id = 'sc-fall'; mapEl.appendChild(fall);
     const fr = document.createElement('div'); fr.id = 'sc-frame'; mapEl.appendChild(fr);
     const INK = '#3b2a1a', PAPER = '#e6d5a8', BW = { none: 0, double: 20, chequer: 26, graduated: 38, rope: 24, ornate: 34, eng: 40 };
     const blocked = () => { try { return !!(window.Earth3D && window.Earth3D.mode && window.Earth3D.mode() === 'free'); } catch (e) { return false; } };   // free 3D: Leaflet is hidden
@@ -110,13 +111,56 @@
     let READY = false;                                                                        // set once the assets are in and the random choices are made, so nothing flashes first
     function cfg() {                                                                          // the settings as drawFrame() reads them (Random already resolved)
         if (!READY || !wantOn()) return null;
-        return { brd: S.brd === 'random' ? RES.brd : S.brd, pe: S.pe === 'random' ? RES.pe : S.pe, ps: S.ps, eg: S.eg, rough: +S.rough || 1, sh: S.sh, cr: S.cr, stn: S.stn, cu: S.cu, z0: +S.z0 || 0, z1: S.z1 === '' ? 99 : (+S.z1 || 0), sf: S.sf, col: S.col };
+        return { brd: S.brd === 'random' ? RES.brd : S.brd, pe: S.pe === 'random' ? RES.pe : S.pe, ps: S.ps, eg: S.eg, rough: +S.rough || 1, sh: S.sh, cr: S.cr, stn: S.stn, cu: S.cu, z0: +S.z0 || 0, z1: S.z1 === '' ? 99 : (+S.z1 || 0), sf: S.sf, wf: S.wf, col: S.col };
     }
     /* One scale for the whole frame (border, paper margin, edge strips, shadows, curl, stroke widths; the cherubs and images are placed in map units so they follow the map). u = paper width in
        px / UREF, so every part keeps the same size RELATIVE to the map at any zoom. UREF 700 keeps the look at the start zoom (6) as it was; UMIN only stops the scale reaching zero; HAIR keeps hairlines visible. */
     const UREF = 700, UMIN = .08, HAIR = .35;
+    /* ------------------------------------------------------------------ the edge of the world ------------------------------------------------------------------
+       Surface "Edge of the world": instead of a table the sheet floats in an abyss, and the sea pours off the sheet's outline in a waterfall (ported from edge-of-the-world-tasmania.html: its 2D canvas
+       waterfall, with every colour derived from the ocean colour of the map). The outline is the paper's own (torn, burnt, frayed...), so the water follows it. A canvas under the frame, animated while shown. */
+    const FALL = { pts: null, nr: null, wf: 'cascade', u: 1 }, fg = fall.getContext('2d');
+    const WFS = { cascade: { n: 'Ocean cascade', lip: .35, deep: .7, streak: .55, wide: .1, sw: 1, mist: .14, foam: .7, speed: 1, sheet: .8 }, roar: { n: 'Roaring falls', lip: .6, deep: .55, streak: 1, wide: .32, sw: 1.4, mist: .3, foam: 1, speed: 1.15, sheet: .88 },
+        glass: { n: 'Glass curtain', lip: .2, deep: .75, streak: .2, wide: .02, sw: .7, mist: .05, foam: .3, speed: .65, sheet: .92 }, veil: { n: 'Bridal veil', lip: .45, deep: .9, streak: .5, wide: 0, sw: .6, mist: .42, foam: .5, speed: .85, sheet: .4 },
+        abyss: { n: 'Dark abyss', lip: .15, deep: .97, streak: .38, wide: .08, sw: 1, mist: .1, foam: .55, speed: 1.3, sheet: .9 } };
+    const mixC = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), rgba = (c, a) => 'rgba(' + c.map(Math.round) + ',' + (+a).toFixed(3) + ')', fr1 = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+    const STARS = Array.from({ length: 260 }, (_, i) => ({ x: fr1(i, 1), y: fr1(i, 2), r: .4 + fr1(i, 3) * 1.2, p: fr1(i, 4) * 6.28, s: .5 + fr1(i, 5) * 2 }));
+    let fallRaf = 0, fallDpr = 1, fallW = 0, fallH = 0; const REDUCE = matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function fallSize() { const el = map.getContainer(); fallDpr = Math.min(window.devicePixelRatio || 1, 1.5); fallW = el.clientWidth; fallH = el.clientHeight; const w = Math.round(fallW * fallDpr), h = Math.round(fallH * fallDpr); if (fall.width !== w || fall.height !== h) { fall.width = w; fall.height = h; } }
+    function fallSync() {
+        if (FALL.pts && FALL.pts.length > 3) { if (!fallRaf) fallRaf = requestAnimationFrame(fallLoop); fallDraw(performance.now() / 1000); }
+        else { if (fallRaf) { cancelAnimationFrame(fallRaf); fallRaf = 0; } fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, fall.width, fall.height); }
+    }
+    function fallLoop(ms) { fallRaf = 0; if (!FALL.pts) return; if (!document.hidden) fallDraw(REDUCE ? 0 : ms / 1000); fallRaf = requestAnimationFrame(fallLoop); }
+    function fallDraw(T) {
+        const pts = FALL.pts, nr = FALL.nr, n = pts.length, ST = WFS[FALL.wf] || WFS.cascade, OC = oceanRGB(), W3 = [255, 255, 255]; fallSize(); const g = fg, FW = fallW, FH = fallH;
+        const WP = { lip: mixC(OC, W3, .3 + .5 * ST.lip), mid: mixC(OC, [0, 0, 0], .1), deep: mixC(OC, [4, 8, 20], ST.deep), sa: mixC(OC, W3, .9), sb: mixC(OC, W3, .45), mist: mixC(OC, W3, .72), glow: mixC(OC, W3, .6), foam: mixC(OC, W3, .93) };
+        const fw = Math.max(80, Math.min(230, Math.min(FW, FH) * .24)), lerp = (a, b, u) => a + (b - a) * u;
+        g.setTransform(fallDpr, 0, 0, fallDpr, 0, 0); g.clearRect(0, 0, FW, FH); g.save();
+        g.beginPath(); g.rect(-5, -5, FW + 10, FH + 10); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.clip('evenodd');   // everything outside the sheet
+        const vg = g.createLinearGradient(0, 0, 0, FH); vg.addColorStop(0, '#03050b'); vg.addColorStop(1, '#0b1226'); g.fillStyle = vg; g.fillRect(0, 0, FW, FH);
+        for (const s of STARS) { g.globalAlpha = .25 + .75 * (.5 + .5 * Math.sin(T * s.s + s.p)); g.fillStyle = '#dfe9ff'; g.beginPath(); g.arc(s.x * FW, s.y * FH, s.r, 0, 6.2832); g.fill(); } g.globalAlpha = 1;
+        // the falling sheet of water: bright at the lip, dark in the drop (stroked bands of the outline, widest and faintest first)
+        const path = () => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); }; g.lineJoin = 'round';
+        const sh = ST.sheet;
+        for (let i = 0; i < 18; i++) { const q = i / 17, k = Math.pow(1 - q, 1.7) * .98 + .06, c = q < .55 ? mixC(WP.deep, WP.mid, q / .55) : mixC(WP.mid, WP.lip, Math.pow((q - .55) / .45, 1.5)); path(); g.strokeStyle = rgba(c, (.1 + .5 * q * q + .15 * q) * sh); g.lineWidth = 2 * fw * k; g.stroke(); }   // many thin bands = a smooth gradient
+        g.lineCap = 'round'; const st = Math.max(1, Math.ceil(n / 380));
+        for (let j = 0; j < n; j += st) {                                           // streaks pouring over the edge, speeding up as they fall
+            const ph = fr1(j, 30), sp = (.2 + fr1(j, 50) * .24) * ST.speed, tt = (T * sp + ph) % 1, s0 = Math.pow(tt, 1.6), s1 = Math.min(1, s0 + (.06 + fr1(j, 60) * .22) * (.3 + tt));
+            const Lx = pts[j][0], Ly = pts[j][1], mx = nr[j][0] * fw, my = nr[j][1] * fw, fade = (1 - s0) * (s0 < .04 ? s0 / .04 : 1), wide = fr1(j, 80) < ST.wide;
+            g.strokeStyle = rgba(mixC(WP.sa, WP.sb, s0), fade * ST.streak * (wide ? .18 : .2 + .5 * fr1(j, 70))); g.lineWidth = (wide ? 5 + fr1(j, 75) * 7 : .7 + fr1(j, 75) * 1.7) * ST.sw;
+            g.beginPath(); g.moveTo(Lx + mx * s0, Ly + my * s0); g.lineTo(Lx + mx * s1, Ly + my * s1); g.stroke(); }
+        const sm = Math.max(1, Math.ceil(n / 60));                                   // mist rising from the foot of the fall
+        for (let k = 0; k < n; k += sm) { const j = Math.min(n - 1, k + Math.floor(fr1(k, 90) * sm)), s = .82 + .3 * fr1(k, 92) + .04 * Math.sin(T * .6 + k), rad = fw * (.22 + .3 * fr1(k, 93)), al = ST.mist * (.6 + .4 * Math.sin(T * .8 + k));
+            const px = pts[j][0] + nr[j][0] * fw * s, py = pts[j][1] + nr[j][1] * fw * s, rg = g.createRadialGradient(px, py, 0, px, py, rad); rg.addColorStop(0, rgba(WP.mist, al)); rg.addColorStop(1, rgba(WP.mist, 0)); g.fillStyle = rg; g.fillRect(px - rad, py - rad, rad * 2, rad * 2); }
+        // the lip: a glowing line of foam along the paper's edge
+        g.shadowColor = rgba(WP.glow, .95); g.shadowBlur = 12; g.strokeStyle = rgba(WP.foam, .9 * ST.foam); g.lineWidth = 2.4 * (.5 + .5 * ST.foam); path(); g.stroke(); g.shadowBlur = 0;
+        for (let j = 0; j < n; j += Math.max(1, Math.ceil(n / 260))) { const fl = .5 + .5 * Math.sin(T * 3 + fr1(j, 41) * 6.28), off = fr1(j, 42) * 9; g.fillStyle = rgba(WP.foam, (.25 + .5 * fl) * ST.foam); g.beginPath(); g.arc(pts[j][0] + nr[j][0] * off, pts[j][1] + nr[j][1] * off, .8 + fr1(j, 43) * 1.9, 0, 6.2832); g.fill(); }
+        g.restore();
+    }
     let frT = 0; const qFrame = () => { if (!frT) frT = requestAnimationFrame(() => { frT = 0; drawFrame(); }); };
-function drawFrame(){
+function drawFrame(){ FALL.pts = null; drawFrame0(); fallSync(); }
+function drawFrame0(){
   const CF=cfg(); if(!CF){fr.innerHTML='';return}
   const st=CF.brd, pe=CF.pe, sheet=pe!=='none', el=map.getContainer(), W=el.clientWidth, H=el.clientHeight;
   if(!BW[st]&&!sheet){fr.innerHTML='';return}
@@ -172,14 +216,15 @@ function drawFrame(){
     let Eo=0, Tio=1e9; const T=M*1.25*rough;
     const info=photo?ty.map(k=>{const a=PH[k]; if(!a) return null; const s=T/a.h; Eo=Math.max(Eo,a.r*s); Tio=Math.min(Tio,(a.h-a.r)*s); return {a,s,E:a.r*s,Ti:(a.h-a.r)*s}}):[null,null,null,null];
     if(Tio===1e9) Tio=0;
-    const Ds=photo?edge(1,0,Eo*.6).d:D;
+    const EF=photo?edge(1,0,Eo*.6):E, Ds=EF.d, abyss=CF.sf==='abyss'; if(abyss){ FALL.pts=EF.pts; FALL.nr=EF.nr; FALL.wf=CF.wf; FALL.u=u; }
     defs+=(BDA.paper.b?`<pattern id="ps" patternUnits="userSpaceOnUse" width="${300*u}" height="${300*u}" patternTransform="translate(${SX0} ${SY0})"><image href="${BDA.paper.b}" width="${300*u}" height="${300*u}"/></pattern>`:'')+`<clipPath id="cp"><path clip-rule="evenodd" d="${D}${hole}"/></clipPath><clipPath id="clo"><path d="${D}"/></clipPath><clipPath id="cw"><path d="${hole}"/></clipPath>`;
     const sfk=CF.sf, sfa=PXA[sfk]&&PXA[sfk].b, sz=({leather:600,slate:700,baize:500,cherry:700,parquet:800,darkwood:700,linen:320,burlap:320}[sfk]||500)*u;
     if(sfa){ const im=(t)=>`<image href="${sfa}" width="${sz}" height="${sz}"${t?` transform="${t}"`:''}/>`;   // mirrored 2x2 so the tile has no visible seam
       defs+=`<pattern id="pl" patternUnits="userSpaceOnUse" width="${2*sz}" height="${2*sz}" patternTransform="translate(${a0.x} ${a0.y})">${im('')}${im(`translate(${2*sz} 0) scale(-1 1)`)}${im(`translate(0 ${2*sz}) scale(1 -1)`)}${im(`translate(${2*sz} ${2*sz}) scale(-1 -1)`)}</pattern>`; }
-    if(CF.sf!=='none') pre+=`<path fill="${sfa?'url(#pl)':CF.col}" fill-rule="evenodd" d="M-5 -5H${W+5}V${H+5}H-5Z${D}"/>`;
+    if(CF.sf!=='none'&&!abyss) pre+=`<path fill="${sfa?'url(#pl)':CF.col}" fill-rule="evenodd" d="M-5 -5H${W+5}V${H+5}H-5Z${D}"/>`;   // (the abyss is a canvas under the frame, see drawFall)
     if(fxOn&&CF.sh) pre+=`<g transform="translate(${4*u} ${6*u})" stroke-linejoin="round"><path d="${Ds}" fill="#000" fill-opacity=".12"/>`+[8,16,28,44].map(k=>`<path d="${Ds}" fill="none" stroke="#000" stroke-opacity=".045" stroke-width="${k*u}"/>`).join('')+`</g>`;
-    if(pe==='ripped') pre+=`<path d="${edge(9,amp*1.05,2.8*u).d}" fill="#f6eed8" stroke="rgba(90,60,25,.3)" stroke-width=".8"/>`;
+    let smk='', RD=''; if(pe==='ripped') RD=edge(9,amp*1.05,2.8*u).d;
+    if(pe==='ripped') pre+=`<path d="${RD}" fill="#f6eed8" stroke="rgba(90,60,25,.3)" stroke-width=".8"/>`;
     if(pe==='frayed'){ let d=''; E.pts.forEach((p,i)=>{ const n=E.nr[i], a=(hv(i*1.7)-.5)*1.1, c=Math.cos(a), sn=Math.sin(a), l=(1.5+4*hv(i*3.3))*u*rough, ex=n[0]*c-n[1]*sn, ey=n[0]*sn+n[1]*c; d+=`M${(p[0]-n[0]*u).toFixed(1)} ${(p[1]-n[1]*u).toFixed(1)}L${(p[0]+ex*l).toFixed(1)} ${(p[1]+ey*l).toFixed(1)}`; });
       pre+=`<path d="${d}" stroke="#d8c79d" stroke-width="${.8*Math.max(HAIR,u)}" stroke-opacity=".9" fill="none"/>`; }
     body+=`<path fill="${fill}" fill-rule="evenodd" d="${D}${hole}"/>`;
@@ -188,17 +233,21 @@ function drawFrame(){
       info.forEach((f,i)=>{ if(!f) return; const tw=f.a.w*f.s, hs=f.a.h*f.s, tf=[`translate(${SX0-Eo} ${SY0-f.E})`,`translate(${SX1+f.E} ${SY0-Eo}) rotate(90)`,`translate(${SX0-Eo} ${SY1+f.E}) scale(1 -1)`,`translate(${SX0-f.E} ${SY1+Eo}) rotate(-90)`][i];
         const rc=[[SX0-Eo,SY0-f.E,SX1-SX0+2*Eo,f.E+f.Ti],[SX1-f.Ti,SY0-Eo,f.E+f.Ti,SY1-SY0+2*Eo],[SX0-Eo,SY1-f.Ti,SX1-SX0+2*Eo,f.E+f.Ti],[SX0-f.E,SY0-Eo,f.E+f.Ti,SY1-SY0+2*Eo]][i];
         defs+=`<pattern id="pe${i}" patternUnits="userSpaceOnUse" width="${2*tw}" height="${hs}" patternTransform="${tf}"><image href="${f.a.b}" width="${tw}" height="${hs}" preserveAspectRatio="none"/><image href="${f.a.b}" width="${tw}" height="${hs}" preserveAspectRatio="none" transform="translate(${2*tw} 0) scale(-1 1)"/></pattern><clipPath id="pc${i}"><path d="M${po[i]}Z"/></clipPath>`;
-        body+=`<rect x="${rc[0]}" y="${rc[1]}" width="${rc[2]}" height="${rc[3]}" fill="url(#pe${i})" clip-path="url(#pc${i})"/>`; }); }
+        const el=`<rect x="${rc[0]}" y="${rc[1]}" width="${rc[2]}" height="${rc[3]}" fill="url(#pe${i})" clip-path="url(#pc${i})"/>`; body+=el; smk+=el; }); }
+    // stains and creases belong to the whole sheet, torn / burnt / frayed edge included: they are laid over the sheet's own shape (its outline, the rip rim and the photographic edge strips), not just inside the plain outline
+    const wantSt=fxOn&&CF.stn&&PXA.stains.b, wantCr=fxOn&&CF.cr&&PXA.creases.b, ex=(photo?Eo:amp*1.15+6*u)+2*u;
+    if(wantSt||wantCr) defs+=`<mask id="sm" mask-type="alpha" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><path fill="#000" fill-rule="evenodd" d="${D}${hole}"/>${RD?`<path fill="#000" fill-rule="evenodd" d="${RD}${hole}"/>`:''}${smk}</mask>`;
+    const sheetImg=(href,op)=>`<image href="${href}" x="${SX0-ex}" y="${SY0-ex}" width="${SX1-SX0+2*ex}" height="${SY1-SY0+2*ex}" preserveAspectRatio="none"${op?` opacity="${op}"`:''} mask="url(#sm)"/>`;
+    if(wantSt) body+=sheetImg(PXA.stains.b,.75);
     body+=`<g clip-path="url(#cp)">`;
-    if(fxOn&&CF.stn&&PXA.stains.b) body+=`<image href="${PXA.stains.b}" x="${SX0}" y="${SY0}" width="${SX1-SX0}" height="${SY1-SY0}" preserveAspectRatio="none" opacity=".75"/>`;
     if(pe==='burnt'){ [[26,'rgba(130,85,35,.16)'],[18,'rgba(95,58,22,.26)'],[12,'rgba(60,35,12,.42)'],[7,'rgba(30,15,6,.7)'],[5,'#ff8a24'],[2.6,'#0b0502']].forEach(([k,c])=>body+=`<path d="${D}" fill="none" stroke="${c}" stroke-width="${k*u}" stroke-linejoin="round"/>`); }
     if(!photo) body+=`<path d="${D}" fill="none" stroke="#fff6dc" stroke-opacity="${pe==='burnt'?0:.5}" stroke-width="${1.4*u}"/>`;
     body+=`</g><g clip-path="url(#cw)">`+[[3,.2],[7,.12],[12,.08],[18,.05]].map(([k,o])=>`<rect x="${a0.x+3*u}" y="${a0.y+4*u}" width="${a1.x-a0.x}" height="${a1.y-a0.y}" fill="none" stroke="#000" stroke-opacity="${o}" stroke-width="${k*u}"/>`).join('')+`</g>`;
-    if(fxOn&&CF.cr&&PXA.creases.b) over+=`<g clip-path="url(#clo)"><image href="${PXA.creases.b}" x="${SX0}" y="${SY0}" width="${SX1-SX0}" height="${SY1-SY0}" preserveAspectRatio="none"/></g>`;
+    if(wantCr) over+=sheetImg(PXA.creases.b);
     if(CF.cu&&PXA.curl.b){ const c=PXA.curl, s=(120*u)/c.w, cx=SX1-c.xr*s, cy=SY1-c.yb*s; masked=true;
       defs+=`<mask id="cm" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/><image href="${c.m}" x="${cx}" y="${cy}" width="${c.w*s}" height="${c.h*s}" preserveAspectRatio="none"/></mask>`;
  defs+=`<mask id="cm2" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#000"/><image href="${c.mi}" x="${cx}" y="${cy}" width="${c.w*s}" height="${c.h*s}" preserveAspectRatio="none"/></mask>`;
-      pre+=`<rect x="${cx}" y="${cy}" width="${c.w*s}" height="${c.h*s}" fill="${sfa?'url(#pl)':CF.col}" mask="url(#cm2)"/>`;
+      pre+=`<rect x="${cx}" y="${cy}" width="${c.w*s}" height="${c.h*s}" fill="${abyss?'#060a16':sfa?'url(#pl)':CF.col}" mask="url(#cm2)"/>`;
       curl=`<image href="${c.b}" x="${cx}" y="${cy}" width="${c.w*s}" height="${c.h*s}" preserveAspectRatio="none"/>`; }
   }
   fr.innerHTML=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>${defs}</defs>${pre}<g${masked?' mask="url(#cm)"':''}>${body}<g transform="translate(${X0} ${Y0})">${s}</g>${over}</g>${curl}<g transform="translate(${X0} ${Y0})">${ctrE}</g></svg>`; }
@@ -545,7 +594,7 @@ function onLand(n,u,v,w,flip){            // true if any visible part of the ima
     const brdOpts = opt('random', 'Random (default)') + ['double', 'chequer', 'graduated', 'rope', 'ornate', 'eng', 'none'].map(k => opt(k, BRD_NAMES[k])).join('');
     const peOpts = opt('random', 'Random (default)') + ['none', 'straight', 'deckled', 'frayed', 'ripped', 'burnt', 'tornA', 'tornB', 'frayedP', 'deckledP', 'burn1', 'burn2', 'burn3'].map(k => opt(k, PE_NAMES[k])).join('');
     const sideOpts = Object.keys(SIDE_NAMES).map(k => opt(k, SIDE_NAMES[k])).join('');
-    const sfOpts = [['none', 'None (map shows through)'], ['colour', 'Colour'], ['leather', 'Leather'], ['baize', 'Green baize'], ['slate', 'Slate'], ['cherry', 'Cherry wood'], ['parquet', 'Parquet'], ['darkwood', 'Dark wood'], ['linen', 'Linen'], ['burlap', 'Burlap']].map(a => opt(a[0], a[1])).join('');
+    const sfOpts = [['none', 'None (map shows through)'], ['colour', 'Colour'], ['leather', 'Leather'], ['baize', 'Green baize'], ['slate', 'Slate'], ['cherry', 'Cherry wood'], ['parquet', 'Parquet'], ['darkwood', 'Dark wood'], ['linen', 'Linen'], ['burlap', 'Burlap'], ['abyss', 'Edge of the world (waterfall)']].map(a => opt(a[0], a[1])).join('');
     const palOpts = Object.keys(PALS).map(k => opt(k, PALS[k].name)).join('');
     const tpl = document.createElement('template');
     tpl.innerHTML = '<div class="editor-panel egg-slot sc-panel" id="sc-panel" role="dialog" aria-label="Mythical Sea Creatures Map">'
@@ -562,6 +611,7 @@ function onLand(n,u,v,w,flip){            // true if any visible part of the ima
         + sel('pe', 'Edge', peOpts) + '<div class="sc-hint" id="sc-pe-now"></div>'
         + '<details><summary>Different edge on each side</summary><div class="sc-row">' + sel('pe_s0', 'Top', sideOpts) + sel('pe_s1', 'Right', sideOpts) + '</div><div class="sc-row">' + sel('pe_s2', 'Bottom', sideOpts) + sel('pe_s3', 'Left', sideOpts) + '</div></details>'
         + '<div class="sc-row">' + sel('pe_sf', 'Surface', sfOpts) + '<label class="sc-f"><span>Colour</span><input id="sc-pe_col" type="color"></label></div>'
+        + '<div id="sc-wfrow" style="display:none">' + sel('pe_wf', 'Waterfall style', Object.entries(WFS).map(a => opt(a[0], a[1].n)).join('')) + '<div class="sc-hint">The sea pours off the edge of the paper into the abyss. The colours come from the ocean colour of the map.</div></div>'
         + '<label class="sc-f"><span>Roughness</span><input id="sc-pe_r" type="range" min=".3" max="2" step=".1"></label>'
         + '<div class="sc-row"><div>' + chk('pe_sh', 'Shadow') + chk('pe_cr', 'Creases') + '</div><div>' + chk('pe_st', 'Stains') + chk('pe_cu', 'Curl') + '</div></div>'
         + '<div class="sc-row">' + num('pe_z0', 'Effects from zoom', 0, 18, 0.5, 'Shadow, creases and stains are only drawn between these zoom levels') + num('pe_z1', 'to zoom', 0, 18, 0.5) + '</div>'
@@ -583,18 +633,18 @@ function onLand(n,u,v,w,flip){            // true if any visible part of the ima
     mapAreaEl.appendChild(panel);
     const $p = id => panel.querySelector('#sc-' + id);
     const CTL = [['on', 'on'], ['maxz', 'maxZ'], ['brd', 'brd'], ['eg_e', 'eg', 0], ['eg_c', 'eg', 1], ['eg_m', 'eg', 2], ['chr', 'chr'], ['chs', 'chs'], ['pe', 'pe'], ['pe_s0', 'ps', 0], ['pe_s1', 'ps', 1], ['pe_s2', 'ps', 2], ['pe_s3', 'ps', 3],
-        ['pe_sf', 'sf'], ['pe_col', 'col'], ['pe_r', 'rough'], ['pe_sh', 'sh'], ['pe_cr', 'cr'], ['pe_st', 'stn'], ['pe_cu', 'cu'], ['pe_z0', 'z0'], ['pe_z1', 'z1'], ['pe_za', 'za'], ['bg', 'bg'], ['str', 'str'], ['out', 'out'], ['mon', 'mon'], ['pal', 'pal'], ['nimg', 'nimg'], ['isz', 'isz'], ['gap', 'gap'], ['epull', 'epull']];
+        ['pe_sf', 'sf'], ['pe_wf', 'wf'], ['pe_col', 'col'], ['pe_r', 'rough'], ['pe_sh', 'sh'], ['pe_cr', 'cr'], ['pe_st', 'stn'], ['pe_cu', 'cu'], ['pe_z0', 'z0'], ['pe_z1', 'z1'], ['pe_za', 'za'], ['bg', 'bg'], ['str', 'str'], ['out', 'out'], ['mon', 'mon'], ['pal', 'pal'], ['nimg', 'nimg'], ['isz', 'isz'], ['gap', 'gap'], ['epull', 'epull']];
     const getV = (e, k) => e.type === 'checkbox' ? e.checked : (typeof DEF[k] === 'number' ? (e.value === '' ? DEF[k] : +e.value) : e.value);
     function syncUI() {
         for (const [id, k, i] of CTL) { const e = $p(id), v = i === undefined ? S[k] : S[k][i]; if (!e || document.activeElement === e) continue; if (e.type === 'checkbox') e.checked = !!v; else if (e.tagName === 'SELECT') { if ([...e.options].some(o => o.value === String(v))) e.value = v; } else e.value = v; }
-        $p('engo').style.display = (S.brd === 'eng') ? '' : 'none';
+        $p('engo').style.display = (S.brd === 'eng') ? '' : 'none'; $p('wfrow').style.display = (S.sf === 'abyss') ? '' : 'none';
         $p('brd-now').textContent = S.brd === 'random' ? 'This time: ' + (BRD_NAMES[RES.brd] || RES.brd) : '';
         $p('pe-now').textContent = S.pe === 'random' ? 'This time: ' + (PE_NAMES[RES.pe] || RES.pe) : '';
         $p('fadeinfo').textContent = FADE_INFO;
         $p('assets').textContent = ASSETS_OK ? '' : 'sea-creatures-assets.js was not found next to the page, so only the drawn borders are available (no images, cherubs or paper).';
         panel.querySelector('#sc-sub').textContent = S.on ? (wantOn() ? 'Easter egg · showing' : 'Easter egg · hidden at this zoom') : 'Easter egg · switched off';
     }
-    const REACT = { brd: 'frame', eg: 'frame', pe: 'frame', ps: 'frame', sf: 'frame', col: 'frame', rough: 'frame', sh: 'frame', cr: 'frame', stn: 'frame', cu: 'frame', z0: 'frame', z1: 'frame', za: 'frame', on: 'sync', maxZ: 'sync', bg: 'sync', str: 'fade', out: 'fade', chr: 'cherubs', chs: 'cherubs', mon: 'sync', pal: 'pal' };
+    const REACT = { brd: 'frame', eg: 'frame', pe: 'frame', ps: 'frame', sf: 'frame', wf: 'frame', col: 'frame', rough: 'frame', sh: 'frame', cr: 'frame', stn: 'frame', cu: 'frame', z0: 'frame', z1: 'frame', za: 'frame', on: 'sync', maxZ: 'sync', bg: 'sync', str: 'fade', out: 'fade', chr: 'cherubs', chs: 'cherubs', mon: 'sync', pal: 'pal' };
     function react(k) {
         const w = REACT[k];
         if (w === 'frame') { if (k === 'pe') S.ps = ['same', 'same', 'same', 'same']; saveS(); updZA(); drawFrame(); }

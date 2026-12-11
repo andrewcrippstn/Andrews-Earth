@@ -11,8 +11,8 @@ const AEH = window.AE_EGG_HOST;
 if (!AEH || typeof AEH.getDetails !== 'function' || !window.L || /[?&]detail=0\b/.test(location.search)) return;
 const { map, mapAreaEl, showToast } = AEH, D2R = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const BOX_MIN_W = 190, BOX_MIN_H = 150, MIN_SEL = 24;
-const DEF = { show: true, showHdr: true, hdrSize: 17, showRectHdr: false, rectHdrSize: 13, fillOpacity: 13, conn: 'two', cone: false, coneOpacity: 12, arrows: false, effect: 'grow', joinLine: true };
+const BOX_MIN_W = 190, BOX_MIN_H = 150, MIN_SEL = 2;
+const DEF = { show: true, showHdr: true, hdrSize: 17, showRectHdr: false, rectHdrSize: 13, fillOpacity: 13, conn: 'center', cone: false, coneOpacity: 12, arrows: false, effect: 'grow', joinLine: true };
 const bearing = () => (window.Earth3D && Earth3D.bearing ? Earth3D.bearing() : 0);
 const e3dMode = () => (window.Earth3D && Earth3D.mode ? Earth3D.mode() : 'off');
 
@@ -34,7 +34,11 @@ css.textContent = `
 .dt-rl{font-family:system-ui,Arial,sans-serif;font-weight:700;padding:5px 9px;color:#fff;box-sizing:border-box;box-shadow:0 1px 4px rgba(0,0,0,.2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;border-style:solid}
 .dt-svg{position:absolute;left:0;top:0;width:1px;height:1px;pointer-events:none;overflow:visible}
 .map-area.dt-drawing #map,.map-area.dt-drawing #map *{cursor:crosshair!important}
-.map-area.e3d-free .dt-box{display:none!important}
+.dt-h3{position:absolute;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;box-sizing:border-box;background:#fff;border:2px solid #c92525;box-shadow:0 1px 4px rgba(0,0,0,.3);pointer-events:auto;touch-action:none;z-index:481;display:none;cursor:crosshair}
+.dt-h3::after{content:"";position:absolute;inset:-7px}
+.map-area.e3d-free .dt-h3.on{display:block}
+.dt-ov3{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:479;display:none;overflow:visible}
+.map-area.e3d-free .dt-ov3{display:block}
 #dt-panel{position:absolute;top:0;bottom:0;right:0;width:var(--inspector-w,320px);max-width:92vw;box-sizing:border-box;z-index:530;background:var(--surface,#fff);color:var(--text-1,#222);border-left:1px solid var(--border,#ddd);padding:0 12px 16px;overflow:auto;box-shadow:-2px 0 10px rgba(0,0,0,.12);display:none;font:.8rem system-ui,Arial,sans-serif}
 .map-area.inspector-open #dt-panel{right:var(--inspector-w)}
 .map-area.dt-panel-open #dt-panel{display:block}
@@ -118,6 +122,15 @@ class Inst {
     get thick() { return this.node.meta.lineThickness || 3; }
     get letter() { return this.d.letter || 'A'; }
     save() { this.node.meta.points = [[this.bounds.getNorth(), this.bounds.getWest()], [this.bounds.getNorth(), this.bounds.getEast()], [this.bounds.getSouth(), this.bounds.getEast()], [this.bounds.getSouth(), this.bounds.getWest()]]; if (this.node.layer && this.node.layer.setLatLngs) { try { this.node.layer.setLatLngs(this.node.meta.points.map(p => L.latLng(p[0], p[1]))); } catch (e) {} } if (this.box) this.d.box = { x: this.box.offsetLeft, y: this.box.offsetTop, w: this.box.offsetWidth, h: this.box.offsetHeight }; AEH.persist(); }
+    liveMeta() { this.node.meta.points = [[this.bounds.getNorth(), this.bounds.getWest()], [this.bounds.getNorth(), this.bounds.getEast()], [this.bounds.getSouth(), this.bounds.getEast()], [this.bounds.getSouth(), this.bounds.getWest()]]; if (this.node.layer && this.node.layer.setLatLngs) { try { this.node.layer.setLatLngs(this.node.meta.points.map(p => L.latLng(p[0], p[1]))); } catch (e) {} } if (window.Earth3D && Earth3D.refreshPlaces && !this.rp) { this.rp = requestAnimationFrame(() => { this.rp = 0; Earth3D.refreshPlaces(); }); } }      // the 3D view draws the rectangle from this, so keep it current while dragging (save() also persists)
+    handle3(e, name) {          // 1.25.6: resize the small rectangle in 3D: the dragged side follows the terrain under the pointer
+        if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); this.begin('handle'); const z = map.getZoom(), E = window.Earth3D;
+        this.track(e, ev => {
+            const q = E && E.pick && E.pick(ev.clientX, ev.clientY); if (!q) return; const p = map.project(L.latLng(q.lat, q.lng), z); let [nw, se] = this.px(); let l = nw.x, t = nw.y, r = se.x, b = se.y; const min = MIN_SEL;
+            if (name.includes('w')) l = Math.min(p.x, r - min); if (name.includes('e')) r = Math.max(p.x, l + min); if (name.includes('n')) t = Math.min(p.y, b - min); if (name.includes('s')) b = Math.max(p.y, t + min);
+            this.setFromPx(l, t, r, b); this.applyBox(); this.liveMeta(); this.schedule();
+        }, () => this.end());
+    }
     showHandles() { Object.values(this.hmarks).forEach(m => { const e = m.getElement(); if (e) e.classList.toggle('show', this.hover || !!this.gesture); }); }
     restyle() {
         const c = this.colour, t = this.thick, d = this.d;
@@ -144,8 +157,16 @@ class Inst {
         requestAnimationFrame(() => { if (!this.box) return; this.dm.invalidateSize({ pan: false }); if (!d.box) { const [nw, se] = this.px(); this.mag = this.mapDiv.clientWidth / Math.max(1, se.x - nw.x); this.applyBox(); d.box = { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight }; } else { this.mag = this.mapDiv.clientWidth / Math.max(1, this.px()[1].x - this.px()[0].x); this.matchAspect(); } this.sync(); this.draw(); AEH.persist(); });
     }
     setTiles() { if (!this.dm) return; if (this.tl) this.dm.removeLayer(this.tl); this.tl = makeTileLayer(); if (this.tl) this.tl.addTo(this.dm); }
-    dropBox() { if (!this.box) return; this.og = null; try { this.ro.disconnect(); this.dm.remove(); } catch (e) {} this.box.remove(); this.box = this.dm = null; }
-    destroy() { this.dropBox(); cancelAnimationFrame(this.raf); cancelAnimationFrame(this.fx); map.removeLayer(this.rect); Object.values(this.hmarks).forEach(m => map.removeLayer(m)); map.removeLayer(this.label); this.svg.remove(); }
+    handles3(A) {
+        if (!A) { if (this.h3) Object.values(this.h3).forEach(h => h.classList.remove('on')); return; }
+        if (!this.h3) { this.h3 = {}; ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(n => { const h = document.createElement('div'); h.className = 'dt-h3'; h.style.borderColor = this.colour; h.addEventListener('pointerdown', ev => this.handle3(ev, n)); mapAreaEl.appendChild(h); this.h3[n] = h; }); }
+        const o = mapAreaEl.getBoundingClientRect(), md = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), P = { nw: A[0], ne: A[1], se: A[2], sw: A[3], n: md(A[0], A[1]), e: md(A[1], A[2]), s: md(A[2], A[3]), w: md(A[3], A[0]) };
+        for (const n in P) { const h = this.h3[n]; h.classList.add('on'); h.style.left = (P[n].x - o.left) + 'px'; h.style.top = (P[n].y - o.top) + 'px'; h.style.borderColor = this.colour; }
+    }
+    hide3() { if (this.g3) this.g3.style.display = 'none'; if (this.h3) Object.values(this.h3).forEach(h => h.classList.remove('on')); }
+    drop3() { if (this.g3) { this.g3.remove(); this.g3 = null; } if (this.h3) { Object.values(this.h3).forEach(h => h.remove()); this.h3 = null; } }
+    dropBox() { this.drop3(); if (!this.box) return; this.og = null; try { this.ro.disconnect(); this.dm.remove(); } catch (e) {} this.box.remove(); this.box = this.dm = null; }
+    destroy() { this.drop3(); this.dropBox(); cancelAnimationFrame(this.raf); cancelAnimationFrame(this.fx); map.removeLayer(this.rect); Object.values(this.hmarks).forEach(m => map.removeLayer(m)); map.removeLayer(this.label); this.svg.remove(); }
     /* --- sizes in projected pixels at the current zoom (aspect ratios only mean something in pixels) --- */
     px() { const z = map.getZoom(); return [map.project(this.bounds.getNorthWest(), z), map.project(this.bounds.getSouthEast(), z)]; }
     setFromPx(l, t, r, b) { const z = map.getZoom(); this.bounds = L.latLngBounds(map.unproject(L.point(l, t), z), map.unproject(L.point(r, b), z)); this.rect.setBounds(this.bounds); }
@@ -163,6 +184,20 @@ class Inst {
         Object.keys(c).forEach(k => this.hmarks[k].setLatLng(c[k])); this.label.setLatLng(this.bounds.getNorthWest()); const rl = this.label.getElement().firstChild; rl.style.width = Math.max(8, w) + 'px';
         this.sync(); this.draw();
     }
+    /* --- 3D: the rectangle's corners are projected through the 3D camera; the line to the box is drawn in an overlay (the box itself is flat to the screen) --- */
+    draw3() {
+        const E = window.Earth3D; if (!E || !E.project) return this.hide3();
+        const A = ['getNorthWest', 'getNorthEast', 'getSouthEast', 'getSouthWest'].map(k => { const q = this.bounds[k](); return E.project(q.lat, q.lng); });
+        const ok = !A.some(p => !p); this.handles3(ok && selected === this && this.d.show ? A : null);
+        if (!ok || !this.box || this.d.conn === 'none' || this.box.style.display === 'none') return this.hide3();
+        const r = this.box.getBoundingClientRect(), bw = this.thick / 2, B = [{ x: r.left + bw, y: r.top + bw }, { x: r.right - bw, y: r.top + bw }, { x: r.right - bw, y: r.bottom - bw }, { x: r.left + bw, y: r.bottom - bw }];
+        if (polysOverlap(A, B)) return this.hide3();
+        const o = ov3El().getBoundingClientRect(), sh = p => ({ x: p.x - o.left, y: p.y - o.top }), As = A.map(sh), Bs = B.map(sh);
+        if (!this.g3) { this.g3 = document.createElementNS(NS, 'g'); this.g3.innerHTML = '<path fill-rule="evenodd" style="display:none"/><line stroke-linecap="butt"/>'; ov3El().appendChild(this.g3); }
+        const [a, b] = this.centrePair(As, Bs), ln = this.g3.lastChild, cn = this.g3.firstChild, c = this.colour;
+        this.g3.style.display = ''; ln.setAttribute('x1', a.x); ln.setAttribute('y1', a.y); ln.setAttribute('x2', b.x); ln.setAttribute('y2', b.y); ln.setAttribute('stroke', c); ln.setAttribute('stroke-width', this.thick);
+        if (this.d.cone) { const hull = hullOf(As.map(p => ({ x: p.x, y: p.y, s: 0 })).concat(Bs.map(p => ({ x: p.x, y: p.y, s: 1 })))); cn.setAttribute('d', polyPath(hull) + polyPath(As) + polyPath(Bs)); cn.setAttribute('fill', c); cn.setAttribute('fill-opacity', this.d.coneOpacity / 100); cn.style.display = ''; } else cn.style.display = 'none';
+    }
     /* --- connectors: outer tangents of the hull of the two shapes --- */
     shapes() {
         const A = ['getNorthWest', 'getNorthEast', 'getSouthEast', 'getSouthWest'].map(k => cpToScreen(map.latLngToContainerPoint(this.bounds[k]())));
@@ -175,6 +210,7 @@ class Inst {
         for (let i = 0; i < hull.length; i++) { const p = hull[i], q = hull[(i + 1) % hull.length]; if (p.s !== q.s) br.push(p.s === 0 ? [p, q] : [q, p]); }
         return { A, B, hull, br };
     }
+    centrePair(A, B) { const mids = P => P.map((p, i) => { const q = P[(i + 1) % 4]; return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; }); let best = null; mids(A).forEach(a => mids(B).forEach(b => { const dd = Math.hypot(a.x - b.x, a.y - b.y); if (!best || dd < best[2]) best = [a, b, dd]; })); return [best[0], best[1]]; }
     setLine(el, p, q) { const a = screenToLayer(p), b = screenToLayer(q); el.setAttribute('x1', a.x); el.setAttribute('y1', a.y); el.setAttribute('x2', b.x); el.setAttribute('y2', b.y); el.style.display = ''; }
     draw() {
         if (zooming || this.revealing) { this.hideLines(true); return; }
@@ -185,12 +221,9 @@ class Inst {
         const info = this.bridges(), d = this.d;
         this.l.forEach(l => { l.style.display = 'none'; l.removeAttribute('marker-end'); }); this.cone.setAttribute('d', '');
         if (!info || d.conn === 'none' || !this.box || this.box.style.display === 'none') return false;
-        const { A, B, hull, br } = info; let pairs = [];
-        if (d.conn === 'two') pairs = br.slice(0, 2);
-        else if (d.conn === 'corner') pairs = [br.slice().sort((u, v) => Math.hypot(u[0].x - u[1].x, u[0].y - u[1].y) - Math.hypot(v[0].x - v[1].x, v[0].y - v[1].y))[0]];
-        else { const mids = P => P.map((p, i) => { const q = P[(i + 1) % 4]; return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; }); let best = null; mids(A).forEach(a => mids(B).forEach(b => { const dd = Math.hypot(a.x - b.x, a.y - b.y); if (!best || dd < best[2]) best = [a, b, dd]; })); pairs = [[best[0], best[1]]]; }
+        const { A, B, hull } = info; const pairs = [this.centrePair(A, B)];      // every style is the one line between the closest side centres
         pairs.filter(Boolean).forEach(([a, b], i) => { const tip = grow >= 1 ? b : { x: a.x + (b.x - a.x) * grow, y: a.y + (b.y - a.y) * grow }; this.setLine(this.l[i], a, tip); if (d.arrows && grow >= 1) this.l[i].setAttribute('marker-end', 'url(#dta-' + this.id + ')'); });
-        if (d.cone && grow >= 1 && d.conn !== 'center' && d.conn !== 'corner') { const lp = P => P.map(p => screenToLayer(p)); this.cone.setAttribute('d', polyPath(lp(hull)) + polyPath(lp(A)) + polyPath(lp(B))); this.cone.setAttribute('fill', this.colour); this.cone.setAttribute('fill-opacity', d.coneOpacity / 100); }
+        if (d.cone && grow >= 1) { const lp = P => P.map(p => screenToLayer(p)); this.cone.setAttribute('d', polyPath(lp(hull)) + polyPath(lp(A)) + polyPath(lp(B))); this.cone.setAttribute('fill', this.colour); this.cone.setAttribute('fill-opacity', d.coneOpacity / 100); }
         this.cache = { pairs: pairs.filter(Boolean) }; return true;
     }
     /* --- return effect after a zoom (zoom animation stays on) --- */
@@ -202,7 +235,7 @@ class Inst {
             const t = Math.min(1, (now - t0) / dur), e = ease(t), info = this.bridges();
             if (!info || d.conn === 'none') { this.revealing = false; this.g.style.opacity = 1; this.drawLines(1); return; }
             this.l.forEach(l => { l.style.display = 'none'; l.removeAttribute('marker-end'); }); this.cone.setAttribute('d', '');
-            const pairs = d.conn === 'two' ? info.br.slice(0, 2) : (this.cache ? this.cache.pairs : info.br.slice(0, 1)), tips = [];
+            const pairs = [this.centrePair(info.A, info.B)], tips = [];
             pairs.forEach(([a, b], i) => {
                 let p = a, q = b, tip;
                 if (eff === 'growin') { p = b; q = a; }
@@ -249,7 +282,7 @@ class Inst {
             if (name.includes('e')) w = Math.max(BOX_MIN_W, W0 + dx); if (name.includes('s')) h = Math.max(BOX_MIN_H, H0 + dy);
             if (name.includes('w')) { w = Math.max(BOX_MIN_W, W0 - dx); l = L0 + W0 - w; } if (name.includes('n')) { h = Math.max(BOX_MIN_H, H0 - dy); t = T0 + H0 - h; }
             Object.assign(this.box.style, { left: l + 'px', top: t + 'px', width: w + 'px', height: h + 'px' });
-            const mw = this.mapDiv.clientWidth, mh = this.mapDiv.clientHeight; this.setFromPx(cx - mw / this.mag / 2, cy - mh / this.mag / 2, cx + mw / this.mag / 2, cy + mh / this.mag / 2);
+            const mw = this.mapDiv.clientWidth, mh = this.mapDiv.clientHeight; this.setFromPx(cx - mw / this.mag / 2, cy - mh / this.mag / 2, cx + mw / this.mag / 2, cy + mh / this.mag / 2); this.liveMeta();
             this.dm.invalidateSize({ pan: false }); this.refresh();
         }, () => this.end());
     }
@@ -278,6 +311,7 @@ function cloneInto(src, grp, name, lbl) {
 }
 function drawObjects(inst, list) {
     inst.og.clearLayers();
+    if (AEH.getLabels) AEH.getLabels().forEach(l => { try { L.marker([l.lat, l.lng], { icon: l.icon, interactive: false, keyboard: false, zIndexOffset: 500 }).addTo(inst.og); } catch (e) {} });      // the labels that are on the main map are on the enlarged map too
     list.forEach(p => {
         if (cloneInto(p.layer, inst.og, p.name, p.lbl)) return;
         if (p.pts) { const ll = p.pts.map(q => Array.isArray(q) ? q : [q.lat, q.lng]); (p.closed ? L.polygon(ll, { color: p.color, weight: p.w, fillOpacity: .15, interactive: false }) : L.polyline(ll, { color: p.color, weight: p.w, interactive: false })).addTo(inst.og); }
@@ -288,7 +322,7 @@ function syncObjects() {
     if (!AEH.getPlaces) return; let list = null, sig = '';
     insts.forEach(i => {
         if (!i.box || !i.og) return;
-        if (list === null) { const det = new Set(AEH.getDetails().map(n => n.id)); list = AEH.getPlaces().filter(p => !det.has(p.id)); sig = placesSig(list); }
+        if (list === null) { const det = new Set(AEH.getDetails().map(n => n.id)); list = AEH.getPlaces().filter(p => !det.has(p.id)); sig = placesSig(list) + '|' + (AEH.getLabels ? AEH.getLabels().map(l => l.id + ':' + l.lat + ':' + l.lng).join(',') : ''); }
         if (i.objSig !== sig) { i.objSig = sig; drawObjects(i, list); }
     });
 }
@@ -299,12 +333,14 @@ function syncInstances() {
         Object.keys(DEF).forEach(k => { if (n.meta.detail[k] === undefined) n.meta.detail[k] = DEF[k]; });   // fill defaults IN PLACE (other code holds a reference to this object)
         const ly = n.layer; if (ly && ly.options) { ly.options.interactive = false; if (ly.options.opacity !== 0 || ly.options.fillOpacity !== 0) ly.setStyle({ opacity: 0, fillOpacity: 0 }); }   // the app draws polygons on a canvas: hide its copy, this file draws the real rectangle
         let inst = insts.get(n.id); if (!inst) { inst = new Inst(n); insts.set(n.id, inst); }
-        const on = !free && inst.bounds.intersects(view) && inst.d.show;
+        { const sg = inst.colour + '|' + inst.thick; if (inst.styleSig !== sg) { inst.styleSig = sg; inst.restyle(); inst.schedule(); } }      // the Style tab of the app's Properties panel changes these
+        const on = (free || inst.bounds.intersects(view)) && inst.d.show;      // 1.25.5: the enlarged box also shows in 3D (flat to the screen)
         if (on && !inst.box) { inst.ensureBox(); } else if (!on && inst.box && !inst.gesture) inst.dropBox();
         inst.rect.getElement().style.display = free ? 'none' : ''; inst.svg.style.display = free ? 'none' : '';
         Object.values(inst.hmarks).forEach(m => { const el = m.getElement(); if (el) el.style.display = free ? 'none' : ''; });
         if (inst.box) { inst.box.style.display = ''; }
     });
+    if (free && !ov3raf) ov3raf = requestAnimationFrame(tick3);
     insts.forEach((inst, id) => { if (!ids.has(id)) { if (selected === inst) select(null); inst.destroy(); insts.delete(id); } });
     if (readBase()) insts.forEach(i => i.setTiles());
     syncObjects();
@@ -315,6 +351,11 @@ map.on('zoomend', () => { zooming = false; insts.forEach(i => { i.dropBox && i.r
 map.on('viewreset move moveend resize', () => insts.forEach(i => { if (!zooming) i.schedule(); }));
 window.addEventListener('resize', () => insts.forEach(i => { if (i.box) { i.box.style.left = clamp(i.box.offsetLeft, 0, Math.max(0, mapAreaEl.clientWidth - 60)) + 'px'; i.box.style.top = clamp(i.box.offsetTop, 0, Math.max(0, mapAreaEl.clientHeight - 40)) + 'px'; i.matchAspect(); i.schedule(); } }));
 
+/* ---------- 3D overlay for the connector lines ---------- */
+const NS = 'http://www.w3.org/2000/svg'; let ov3 = null, ov3raf = 0;
+function ov3El() { if (!ov3) { ov3 = document.createElementNS(NS, 'svg'); ov3.setAttribute('class', 'dt-ov3'); mapAreaEl.appendChild(ov3); } return ov3; }
+function tick3() { ov3raf = 0; if (e3dMode() !== 'free') { insts.forEach(i => i.hide3()); return; } insts.forEach(i => { try { i.draw3(); } catch (e) {} }); ov3raf = requestAnimationFrame(tick3); }
+
 /* ---------- the Detail tool ---------- */
 let toolOn = false, drawing = null;
 const tools = document.getElementById('map-tools'), anchor = document.getElementById('tool-polygon');
@@ -323,7 +364,7 @@ btn.innerHTML = '<i class="dt-ic"></i> Detail'; btn.title = 'Detail: drag a rect
 if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(btn, anchor.nextSibling); else if (tools) tools.appendChild(btn);
 function toolStart() { toolOn = true; btn.classList.add('active'); mapAreaEl.classList.add('dt-drawing'); showToast('Drag a rectangle on the map to magnify it (Esc cancels)', 'fa-magnifying-glass-plus'); }
 function toolStop() { toolOn = false; btn.classList.remove('active'); mapAreaEl.classList.remove('dt-drawing'); if (drawing) { map.removeLayer(drawing.prev); drawing = null; } }
-btn.addEventListener('click', e => { e.stopPropagation(); if (toolOn) toolStop(); else { document.querySelectorAll('.map-tool.active').forEach(b => { if (b !== btn) b.click(); }); toolStart(); } });
+btn.addEventListener('click', e => { e.stopPropagation(); if (toolOn) toolStop(); else { if (AEH.cancelTools) { try { AEH.cancelTools(); } catch (e) {} } else document.querySelectorAll('.map-tool.active').forEach(b => { if (b !== btn) b.click(); }); document.querySelectorAll('.map-tool.active').forEach(b => { if (b !== btn) b.classList.remove('active'); }); toolStart(); } });
 document.addEventListener('click', e => { const t = e.target.closest && e.target.closest('.map-tool'); if (toolOn && t && t !== btn) toolStop(); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && toolOn) toolStop(); });
 map.getContainer().addEventListener('pointerdown', e => {
@@ -333,11 +374,12 @@ map.getContainer().addEventListener('pointerdown', e => {
     const up = ev => {
         window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); if (wasDrag && bearing() === 0) map.dragging.enable();
         const b = L.latLngBounds(ll0, map.mouseEventToLatLng(ev)), a = map.latLngToContainerPoint(b.getNorthWest()), c = map.latLngToContainerPoint(b.getSouthEast());
-        toolStop(); if (Math.abs(c.x - a.x) < MIN_SEL || Math.abs(c.y - a.y) < MIN_SEL) { showToast('Rectangle too small', 'fa-info-circle'); return; }
+        toolStop(); if (Math.abs(c.x - a.x) < MIN_SEL || Math.abs(c.y - a.y) < MIN_SEL) return;      // 1.25.5: no size limit (only a plain click, no drag, makes nothing)
         createFrom(b);
     };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
 }, true);
+window.AEDetailTool = { on: () => toolOn, create: (sw, ne) => { toolStop(); createFrom(L.latLngBounds(sw, ne)); } };   // 1.25.4: the 3D view drags out the rectangle itself (the 2D map is under it)
 function createFrom(b) {
     const idx = AEH.getDetails().length, letter = letterFor(idx);
     const corners = [b.getNorthWest(), b.getNorthEast(), b.getSouthEast(), b.getSouthWest()];
@@ -349,7 +391,44 @@ function createFrom(b) {
 
 /* ---------- Map properties panel (the skill's table, adapted to a per-item panel) ---------- */
 const panel = document.createElement('div'); panel.id = 'dt-panel'; mapAreaEl.appendChild(panel);
-function select(inst) { selected = inst; mapAreaEl.classList.toggle('dt-panel-open', !!inst); if (inst) renderPanel(); }
+function select(inst) {
+    selected = inst;
+    if (inst && AEH.openEditor) { mapAreaEl.classList.remove('dt-panel-open'); try { AEH.openEditor(inst.node); return; } catch (e) { console.warn('detail-inset: the Properties panel did not open', e); } }      // a detail is an ordinary Places item: its properties are in the app's Properties panel
+    mapAreaEl.classList.toggle('dt-panel-open', !!inst); if (inst) renderPanel();
+}
+/* The detail's own properties, laid out like the other Places items (section labels, fields with the label above, value rows). The app's Properties panel puts this block under Display and protection. */
+function buildProps(node) {
+    const inst = insts.get(node.id); if (!inst) return null; const d = inst.d, n = node;
+    const f = (label, ctl) => `<div class="editor-field"><label>${label}</label>${ctl}</div>`, chk = (k, v, txt) => `<label class="editor-icon-bulk-toggle"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}> ${txt}</label>`;
+    const rng = (k, a, b, v, u, lab) => f(lab, `<div class="editor-value-row"><input type="range" min="${a}" max="${b}" step="1" data-k="${k}" value="${v}"><span class="val">${v}${u || ''}</span></div>`);
+    const wrap = document.createElement('div'); wrap.className = 'dt-props';
+    wrap.innerHTML = `<div class="editor-section-label" style="margin-top:14px">Detail view: enlarged map</div>
+${chk('show', d.show, 'Show the enlarged map')}
+${chk('showHdr', d.showHdr, 'Header')}
+${f('Header text', `<input type="text" data-k="hdrText" value="${escapeAttr(d.hdrText != null ? d.hdrText : 'DETAIL ' + inst.letter + ' — ENLARGED VIEW')}">`)}
+${rng('hdrSize', 10, 28, d.hdrSize, 'px', 'Header size')}
+<div class="editor-section-label" style="margin-top:14px">Detail view: small rectangle</div>
+${chk('showRectHdr', d.showRectHdr, 'Header')}
+${f('Header text', `<input type="text" data-k="rectHdrText" value="${escapeAttr(d.rectHdrText != null ? d.rectHdrText : 'DETAIL ' + inst.letter)}">`)}
+${rng('rectHdrSize', 8, 28, d.rectHdrSize, 'px', 'Header size')}
+${rng('fillOpacity', 0, 50, d.fillOpacity, ' %', 'Fill')}
+<div class="editor-section-label" style="margin-top:14px">Detail view: connecting line</div>
+${f('Style', '<select data-k="conn"><option value="none">None</option><option value="center">One line, closest side centres</option></select>')}
+${chk('cone', d.cone, 'Zoom cone')}
+${rng('coneOpacity', 2, 40, d.coneOpacity, ' %', 'Cone opacity')}
+${chk('arrows', d.arrows, 'Arrowhead')}
+${f('After a zoom', '<select data-k="effect"><option value="grow">Grow out + fade</option><option value="growin">Grow in from the box</option><option value="fade">Fade only</option><option value="none">None</option></select>')}
+<div class="editor-hint" style="margin-top:8px">Colour and outline are on the Style tab. Resize the rectangle from its 8 handles and the box from any edge or corner; the other follows.</div>
+<button type="button" class="btn btn-secondary" data-act="reset" style="margin-top:8px"><i class="fas fa-rotate-left"></i> Reset the detail view</button>`;
+    if (d.conn !== 'none') d.conn = 'center'; wrap.querySelector('[data-k=conn]').value = d.conn; wrap.querySelector('[data-k=effect]').value = d.effect;
+    wrap.querySelector('[data-act=reset]').onclick = () => { const l = d.letter, bx = d.box; inst.captureMag(); Object.assign(d, DEF, { letter: l, box: bx }); delete d.hdrText; delete d.rectHdrText; inst.restyle(); inst.applyBox(); inst.schedule(); inst.save(); const nw = buildProps(node); if (nw) wrap.replaceWith(nw); };
+    wrap.oninput = wrap.onchange = e => {
+        const el = e.target, k = el.dataset && el.dataset.k; if (!k) return; const v = el.type === 'checkbox' ? el.checked : el.type === 'range' ? +el.value : el.value; inst.captureMag(); d[k] = v;
+        const out = el.parentNode.querySelector('.val'); if (out) out.textContent = v + (k === 'fillOpacity' || k === 'coneOpacity' ? ' %' : 'px');
+        inst.restyle(); if (k === 'show') syncInstances(); else { inst.applyBox(); inst.sync(); inst.schedule(); } inst.save();
+    };
+    return wrap;
+}
 function renderPanel() {
     const inst = selected; if (!inst) return; const d = inst.d, n = inst.node;
     const t = (k, v) => v;
@@ -368,15 +447,14 @@ ${row('Colour', `<input type="color" data-k="@color" value="${/^#[0-9a-f]{6}$/i.
 ${row('Outline', rng('@thick', 1, 12, inst.thick, ' px'))}
 ${row('Fill', rng('fillOpacity', 0, 50, d.fillOpacity, ' %'))}
 <div class="static-heading">Connecting lines</div>
-${row('Style', '<select data-k="conn"><option value="none">None</option><option value="two">Two lines (matching corners)</option><option value="corner">One line, closest corners</option><option value="center">One line, closest side centres</option></select>')}
+${row('Style', '<select data-k="conn"><option value="none">None</option><option value="center">One line, closest side centres</option></select>')}
 ${row('Zoom cone', chk('cone', d.cone))}
 ${row('Cone opacity', rng('coneOpacity', 2, 40, d.coneOpacity, ' %'))}
 ${row('Arrowheads', chk('arrows', d.arrows))}
 ${row('After a zoom', '<select data-k="effect"><option value="grow">Grow out + fade</option><option value="growin">Grow in from the box</option><option value="fade">Fade only</option><option value="none">None</option></select>')}
-${row('Joining line', chk('joinLine', d.joinLine))}
 <div class="dt-help">Resize the rectangle from its 8 handles and the box from any edge or corner; the other follows. The enlarged map shows the same base map and the same places as the main map.</div>
 <div class="dt-btns"><button type="button" class="dt-reset" id="dt-reset">Reset</button>${AEH.deleteDetail ? '<button type="button" class="dt-reset dt-del" id="dt-del"><i class="fas fa-trash"></i> Delete detail</button>' : ''}</div>`;
-    panel.querySelector('[data-k=conn]').value = d.conn; panel.querySelector('[data-k=effect]').value = d.effect;
+    if (d.conn !== 'none') d.conn = 'center'; panel.querySelector('[data-k=conn]').value = d.conn; panel.querySelector('[data-k=effect]').value = d.effect;
     panel.querySelector('#dt-hide').onclick = () => { mapAreaEl.classList.remove('dt-panel-open'); setTimeout(() => insts.forEach(i => { if (i.box) { i.dm.invalidateSize({ pan: false }); i.schedule(); } }), 50); };
     const delB = panel.querySelector('#dt-del');
     if (delB) delB.onclick = async () => { const ok = await AEH.deleteDetail(n.id); if (ok) { syncInstances(); select(null); } };
@@ -395,6 +473,6 @@ const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<':
 const escapeAttr = escapeHtml;
 document.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('.dt-box'); if (b) insts.forEach(i => { if (i.box === b) select(i); }); }, true);
 
-window.DetailInset = { version: 1, debug: { insts, select: i => select(i), state: () => ({ count: insts.size, toolOn, zooming }), createFrom, syncInstances } };
+window.DetailInset = { version: 1, buildProps, debug: { insts, select: i => select(i), state: () => ({ count: insts.size, toolOn, zooming }), createFrom, syncInstances } };
 })();
 

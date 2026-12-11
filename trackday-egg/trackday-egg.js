@@ -877,6 +877,19 @@ function wall(p, c, h) {
     for (let i = 0; i < (c ? n : n - 1); i++) { const a = 2 * i, b = 2 * ((i + 1) % n); idx.push(a, a + 1, b, b, a + 1, b + 1); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return new T.Mesh(g, WM);
 }
+/* Walls are the track's offset curves: where one part of a track passes close to another part (a hairpin, two straights side by side) a wall would cut across the other part's asphalt.
+   A wall point is dropped when it is nearer than `clear` metres to a base point that is a long way along the track from the point's own place; the wall is then drawn in runs. */
+function wallRuns(wp, base, c, clear) {
+    const n = base.length, cum = new Float64Array(n); for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(base[i][0] - base[i - 1][0], base[i][1] - base[i - 1][1]);
+    const total = cum[n - 1] + (c ? Math.hypot(base[0][0] - base[n - 1][0], base[0][1] - base[n - 1][1]) : 0), G = Math.max(10, clear), grid = new Map(), key = (x, z) => Math.floor(x / G) * 73856093 ^ Math.floor(z / G) * 19349663;
+    for (let i = 0; i < n; i++) { const k = key(base[i][0], base[i][1]); let a = grid.get(k); if (!a) grid.set(k, a = []); a.push(i); }
+    const near = (x, z, f) => { const cx = Math.floor(x / G), cz = Math.floor(z / G); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = grid.get((cx + a) * 73856093 ^ (cz + b) * 19349663); if (l) for (const i of l) f(i, Math.hypot(base[i][0] - x, base[i][1] - z)); } };
+    const sep = (i, j) => { const d = Math.abs(cum[i] - cum[j]); return c ? Math.min(d, total - d) : d; };
+    const ok = wp.map(q => { let j0 = -1, bd = 1e9; near(q[0], q[1], (i, d) => { if (d < bd) { bd = d; j0 = i; } }); if (j0 < 0) return true; let bad = false; near(q[0], q[1], (i, d) => { if (d < clear && sep(i, j0) > 90) bad = true; }); return !bad; });
+    const runs = []; let cur = []; for (let i = 0; i < wp.length; i++) { if (ok[i]) cur.push(wp[i]); else { if (cur.length > 1) runs.push(cur); cur = []; } } if (cur.length > 1) runs.push(cur);
+    if (c && ok[0] && ok[wp.length - 1] && runs.length > 1) { const last = runs.pop(); runs[0] = last.concat(runs[0]); }       // a closed wall's first and last runs are one
+    return { runs, whole: ok.every(Boolean) };
+}
 function ensureAssets() {
     if (rootG) return; T = window.THREE;
     const po = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
@@ -896,7 +909,7 @@ function buildStatic(tr) {
     asphaltG.add(ribbon(base, c, W, .04, AS));
     [-1, 1].forEach(s => asphaltG.add(ribbon(offsetPath(base, c, s * (W / 2 - .5)), c, .25, .06, LN)));
     if (tr.type === 'drag') asphaltG.add(ribbon(offsetPath(base, c, 0), c, .2, .06, LN));
-    [-1, 1].forEach(s => wallsG.add(wall(offsetPath(base, c, s * (W / 2 + 8)), c, 1.1)));
+    [-1, 1].forEach(s => { const wp = offsetPath(base, c, s * (W / 2 + 8)), r = wallRuns(wp, base, c, W / 2 + 10); if (r.whole) wallsG.add(wall(wp, c, 1.1)); else r.runs.forEach(run => wallsG.add(wall(run, false, 1.1))); });
     const chk = checker(); asphaltG.add(gridLine(base[0], head(base, 0, c), W, chk));
     if (tr.type !== 'circuit' && tr.len > 402.3) { const k = Math.round(402.3 / DS); asphaltG.add(gridLine(base[k], head(base, k, c), W, chk)); }
     asphaltG.visible = P.asphalt; wallsG.visible = P.walls; staticG.add(asphaltG, wallsG);
@@ -910,6 +923,7 @@ let R2 = null, scene2 = null, cam2 = null, canvas2 = null, size2 = [0, 0];
 function ensure2D() {
     if (R2) return; R2 = new T.WebGLRenderer({ antialias: true, alpha: true }); R2.setClearColor(0x000000, 0); R2.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
     canvas2 = R2.domElement; canvas2.className = 'td-layer'; map.getContainer().appendChild(canvas2);
+    map.on('move zoom', () => { if (act && act.kind === '2d' && R2 && canvas2.style.display !== 'none') { try { render2D(); } catch (e) {} } });      // redraw the instant the map moves (the egg camera pans it): otherwise the cars lag one frame behind and the selection ring seems to miss the car
     scene2 = new T.Scene(); scene2.add(new T.HemisphereLight('#ffffff', '#6d7a64', .85)); const sun = new T.DirectionalLight('#fff', .9); sun.position.set(50, 90, 35); scene2.add(sun);
     cam2 = new T.OrthographicCamera(-1, 1, 1, -1, .1, 4000); cam2.up.set(0, 0, -1); cam2.position.set(0, 1500, 0); cam2.lookAt(0, 0, 0);
 }
@@ -931,7 +945,7 @@ const viewKind = () => (E3() ? '3d' : '2d');
 function attach(kind) {
     detach(); act.kind = kind; const o = E3();
     if (kind === '3d' && o) { act.ex = o.view().ex; ELV = (x, z) => { const a = llOf(cur, x, z); return o.groundAt(a[0], a[1]) + .3; }; o.add(ov); }
-    else { act.kind = '2d'; ensure2D(); ELV = () => 0; scene2.add(rootG); canvas2.style.display = 'block'; }
+    else { act.kind = '2d'; ensure2D(); ELV = () => 0; rootG.position.set(0, 0, 0); rootG.scale.set(1, 1, 1); /* 1.25.5: the 3D view had moved and scaled the group to world coordinates */ scene2.add(rootG); canvas2.style.display = 'block'; }
     buildStatic(cur); if (act.kind === '3d') ov.update();
 }
 function detach() { try { const o = window.Earth3D && window.Earth3D.overlay; if (o && o.remove) o.remove(ov); } catch (e) {} if (scene2 && rootG) scene2.remove(rootG); if (canvas2) canvas2.style.display = 'none'; }
@@ -954,7 +968,7 @@ function loop(now) {
     const live = race.run && (!race.over || cars.some(c => c.mode === 'fin' && c.v > .05));      // keep simulating until the finishers have stopped
     if (live) { let rem = dt; while (rem > 1e-6) { const h = Math.min(rem, 1 / 60); race.t += h; if (race.t > 0) sim(h); rem -= h; } }
     const rd = live && race.t > 0 ? dt : 0; cars.forEach(c => place(c, rd)); updP(dt);
-    if (act.kind === '3d') { ov.update(); const o2 = E3(); if (o2) o2.invalidate(); } else render2D();
+    if (act.kind === '3d') { ov.update(); const o2 = E3(); if (o2) o2.invalidate(); } else { rootG.position.set(0, 0, 0); rootG.scale.set(1, 1, 1); render2D(); }      // 1.25.6: the 2D group is always at the origin at scale 1
     pokeOthers(now);
 }
 
@@ -965,7 +979,7 @@ function pokeOthers(now) {      // while a race runs the idle-triggered eggs are
     try { if (window.DinoEgg && DinoEgg.touch) DinoEgg.touch(); } catch (e) {} try { if (window.SkyDogfight && SkyDogfight.debug && SkyDogfight.debug.setLastActivity) SkyDogfight.debug.setLastActivity(Date.now()); } catch (e) {}
 }
 function othersRunning() {
-    try { if (window.DinoEgg && DinoEgg.scenes && DinoEgg.scenes().length) return true; } catch (e) {} try { if (window.SkyDogfight && SkyDogfight.isRunning()) return true; } catch (e) {}
+    try { if (window.DinoEgg && DinoEgg.scenes && DinoEgg.scenes().length) return true; } catch (e) {} try { if (window.SkyDogfight && SkyDogfight.isRunning()) return true; } catch (e) {} try { if (window.TasRaidEgg && TasRaidEgg.isRunning()) return true; } catch (e) {}
     try { if (window.CarEgg && CarEgg.debug && CarEgg.debug.scene && CarEgg.debug.scene()) return true; } catch (e) {} return false;
 }
 // how a track looks from here: is any part of it on screen, how far from the screen centre, and how many metres one pixel is
@@ -986,7 +1000,7 @@ function monitor() {
     if (!tracks.length) return;
     if (!P.on || document.hidden) { if (act) stopRace(); return; }
     if (othersRunning()) { if (act) stopRace(); return; }
-    if (act) { const l = look(act.tr); if (!l || l.mpp > mppAtZoom(act.tr.lat, P.zoom) * 1.25) stopRace(); return; }
+    if (act) { if (window.EggFocus && EggFocus.holds && EggFocus.holds('TrackDayEgg')) return; const l = look(act.tr); if (!l || l.mpp > mppAtZoom(act.tr.lat, P.zoom) * 1.25) stopRace(); return; }
     if (activating || parsing) return;
     let pick = null;
     for (const tr of tracks) { const l = look(tr), ok = !!l && l.mpp <= mppAtZoom(tr.lat, P.zoom); if (!ok) { tr.hold = false; continue; } if (tr.hold) continue; if (!pick || l.dist < pick.dist) pick = { tr, dist: l.dist }; }
@@ -1012,6 +1026,7 @@ css.textContent = `
 .td-btn { flex: 1; padding: 6px 8px; font: inherit; color: var(--text-2); background: var(--surface); border: 1px solid var(--border-hi); border-radius: 8px; cursor: pointer; }
 .td-btn:hover { background: var(--surface-soft); }
 .td-status { margin-top: 8px; min-height: 1.2em; color: var(--text-3); font-size: .72rem; }
+.race-panel .td-h{font-size:.72rem;font-weight:600;margin:10px 0 5px}.race-panel .td-tracks{display:flex;flex-direction:column;gap:5px;max-height:220px;overflow:auto;margin-bottom:8px}.race-panel .td-track{text-align:left;flex:none}
 .race-panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }`;
 document.head.appendChild(css);
 const panel = document.createElement('div'); panel.className = 'editor-panel egg-slot race-panel'; panel.id = 'race-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Track Day race easter egg');
@@ -1023,19 +1038,29 @@ panel.innerHTML = '<div class="editor-panel-header"><div class="editor-panel-tit
     + '<label class="td-row"><input type="checkbox" id="td-asphalt"><span>Draw the asphalt (track surface, lines, finish line)</span></label>'
     + '<label class="td-row"><input type="checkbox" id="td-walls"><span>Draw the walls</span></label>'
     + '<p class="td-note">Tracks come from the .osm.pbf file. The cars are drawn true scale, so they only show once you are zoomed in. Laps and crashes apply to the next race. Zoom out or move away to reset.</p>'
+    + '<div class="td-h">Race tracks</div><div id="td-tracks" class="td-tracks"></div>'
     + '<div class="td-btns"><button type="button" class="td-btn" id="td-load">Load .osm.pbf\u2026</button><button type="button" class="td-btn" id="td-clear">Forget tracks</button></div>'
-    + '<div class="td-status" id="td-status" role="status"></div></div>';
+    + '<div class="td-status" id="td-status" role="status"></div><p class="td-note" style="margin-top:10px;opacity:.7">trackday-egg.js 1.25.6</p></div>';
 (document.querySelector('.map-area') || document.body).appendChild(panel);   // the properties slot, like the Cars, Dino and Dogfight panels
 const fileIn = document.createElement('input'); fileIn.type = 'file'; fileIn.accept = '.pbf'; fileIn.style.display = 'none'; document.body.appendChild(fileIn);
 const $ = id => panel.querySelector('#' + id);
 let opener = null, ticker = 0;
 const isOpen = () => panel.classList.contains('open');
+let listSig = '';
+function trackList() {                                  // every race track found in the .osm.pbf: click one to go there (2D or 3D)
+    const box = $('td-tracks'), sig = tracks.map(t => t.name + '|' + t.lat).join(';'); if (sig === listSig) return; listSig = sig; box.textContent = '';
+    if (!tracks.length) { const e = document.createElement('div'); e.className = 'td-note'; e.textContent = 'None yet.'; box.appendChild(e); return; }
+    tracks.forEach((tr, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'td-btn td-track'; b.title = 'Go to this track'; b.innerHTML = '<i class="fas fa-flag-checkered"></i> '; b.append(tr.name || ('Race track ' + (i + 1)));
+        b.addEventListener('click', () => { try { tr.hold = false; const E = window.Earth3D, o = E3(), size = tr.bb ? Math.max(120, map.distance(tr.bb.getSouthWest(), tr.bb.getNorthEast())) : 800;
+            if (o && E.cam) { const v = o.view(), need = mppAtZoom(tr.lat, P.zoom) * v.viewH / (2 * Math.tan(v.FOV * D2R / 2)) * .7; if (E.cam.goto({ lat: tr.lat, lng: tr.lon, range: Math.max(80, Math.min(size * 1.1, need)), pitch: 50 })) return; }      // close enough that the race starts (the camera must be within about 'need' metres)
+            map.fitBounds(tr.bb, { maxZoom: Math.max(P.zoom + .3, 16) }); } catch (e) { try { map.setView([tr.lat, tr.lon], 16); } catch (e2) {} } }); box.appendChild(b); });
+}
 function status() {
-    if (!isOpen()) return; let t = note;
-    if (!t) { if (act) t = (act.tr.name || 'Track') + ': ' + (race.over ? 'finished, cars parked until you leave the view' : race.t < 0 ? 'on the grid' : 'racing'); else if (tracks.length) t = tracks.length + ' race track' + (tracks.length > 1 ? 's' : '') + (srcName ? ' from ' + srcName : '') + (P.on ? '. Zoom in on one to start a race.' : '. Switched off.'); else t = 'No race tracks yet. Load an .osm.pbf file.'; }
+    if (!isOpen()) return; trackList(); let t = note;
+    if (!t) { if (act) t = (act.tr.name || 'Track') + ': ' + (race.over ? 'finished, cars parked until you leave the view' : race.t < 0 ? 'on the grid' : 'racing'); else if (tracks.length && P.on && othersRunning()) t = 'Waiting: another egg is running'; else if (tracks.length) t = tracks.length + ' race track' + (tracks.length > 1 ? 's' : '') + (srcName ? ' from ' + srcName : '') + (P.on ? '. Zoom in on one to start a race.' : '. Switched off.'); else t = 'No race tracks yet. Load an .osm.pbf file.'; }
     $('td-status').textContent = t;
 }
-function zoomNote() { const lat = map.getCenter().lat, m = mppAtZoom(lat, P.zoom); $('td-zoom-val').textContent = P.zoom; $('td-zoom-note').textContent = 'About ' + m.toFixed(2) + ' m per pixel here, so a car is ' + (CAR_LEN / m).toFixed(1) + ' px long. The race stops about 0.3 of a zoom level below this.'; }
+function zoomNote() { if (E3()) { const v = E3().view(), d = mppAtZoom(map.getCenter().lat, P.zoom) * v.viewH / (2 * Math.tan(v.FOV * D2R / 2)); $('td-zoom-val').textContent = P.zoom; $('td-zoom-note').textContent = 'In 3D the race starts when the camera is within about ' + Math.round(d) + ' m of a track (' + mppAtZoom(map.getCenter().lat, P.zoom).toFixed(2) + ' m per pixel). Pick a track below to fly there.'; return; } const lat = map.getCenter().lat, m = mppAtZoom(lat, P.zoom); $('td-zoom-val').textContent = P.zoom; $('td-zoom-note').textContent = 'About ' + m.toFixed(2) + ' m per pixel here, so a car is ' + (CAR_LEN / m).toFixed(1) + ' px long. The race stops about 0.3 of a zoom level below this.'; }
 function syncUI() { $('td-on').checked = P.on; $('td-zoom').value = P.zoom; $('td-laps').value = String(P.laps); $('td-inc').value = String(P.inc); $('td-asphalt').checked = P.asphalt; $('td-walls').checked = P.walls; zoomNote(); }
 function open() { if (isOpen()) return; opener = document.activeElement; syncUI(); if (AEH.closeEditorPanel) { try { AEH.closeEditorPanel(); } catch (e) {} } panel.classList.add('open'); if (AEH.syncDock) AEH.syncDock(); status(); clearInterval(ticker); ticker = setInterval(() => { status(); zoomNote(); }, 1000); try { $('td-on').focus({ preventScroll: true }); } catch (e) {} }
 function close() { if (!isOpen()) return; panel.classList.remove('open'); if (AEH.syncDock) AEH.syncDock(); clearInterval(ticker); if (opener && opener.focus && document.contains(opener)) { try { opener.focus(); } catch (e) {} } opener = null; }
@@ -1057,6 +1082,22 @@ window.addEventListener('keydown', e => {
 
 window.TrackDayEgg = {
     version: 1, toggle, open, close, isOpen, onOsmFile, onOsmWays, stop: stopRace, die: stopRace, isDying: () => false, isRunning: () => !!act || activating,
+    // objects the egg camera (egg-focus/egg-focus.js) can select and track: screen px for the current view (2D map or Earth3D), plus lat / lng for the camera
+    focusObjects: () => {
+        if (!act || !cur || !cars.length) return [];
+        const o = act.kind === '3d' ? E3() : null, out = [], z = map.getZoom();
+        for (const k of cars) {
+            if (k.mode === 'out' || !k.o || !k.o.group) continue;
+            const g = k.o.group, ll = llOf(cur, g.position.x, g.position.z); let sx, sy, r, vis = true;
+            if (o) {
+                const v = o.view(), w = new g.position.constructor(); g.getWorldPosition(w); const d = v.camera.position.distanceTo(w); w.project(v.camera);
+                sx = (w.x * .5 + .5) * v.viewW; sy = (-w.y * .5 + .5) * v.viewH; vis = w.z > -1 && w.z < 1 && sx > -40 && sy > -40 && sx < v.viewW + 40 && sy < v.viewH + 40;
+                r = Math.max(12, 4.2 * v.viewH / (2 * Math.max(d, 1) * Math.tan(v.FOV * Math.PI / 360)));
+            } else { const p = map.latLngToContainerPoint(ll), mpp = 40075016 * Math.cos(ll[0] * Math.PI / 180) / (256 * Math.pow(2, z)); sx = p.x; sy = p.y; r = Math.max(12, 4.2 / mpp); }
+            out.push({ ref: k, label: 'Car ' + (k.num != null ? k.num : k.i + 1), sub: Math.round((k.v || 0) * 3.6) + ' km/h', sx, sy, r, vis, lat: ll[0], lng: ll[1] });
+        }
+        return out;
+    },
     debug: { advance(sec) { if (!act) return; for (let t = 0; t < sec; t += 1 / 60) { race.t += 1 / 60; if (race.t > 0 && (!race.over || cars.some(c => c.mode === 'fin' && c.v > .05))) sim(1 / 60); } cars.forEach(c => place(c, 0)); }, prefs: P, tracks: () => tracks, setTracks, active: () => act, cars: () => cars, race: () => race, S: () => S, look, monitor, mppAtZoom, startRace, stopRace, scene2: () => scene2 }
 };
 restoreTracks();

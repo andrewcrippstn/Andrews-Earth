@@ -26,6 +26,8 @@
    ===================================================================================================== */
 (function () {
     'use strict';
+    const SM = window.SkyModels;                                       // sky-egg/sky-models.js: roster, polygon models, historical engagements (must load first)
+    if (!SM) { try { console.warn('Dogfight: sky-egg/sky-models.js is missing, so the Dogfight egg is off'); } catch (e) {} return; }
 
     /* ============================ 1. PURE SIMULATION (no DOM, no Leaflet; tested in Node) ============================
        Units: metres, seconds, radians around an origin. x = east, y = north, z = altitude. The scene is sized so that the
@@ -36,19 +38,8 @@
     const skTol = d => skClamp(55 / d, .03, .1);                     // aim cone tightens with range
     function skAng(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
     const SK_TAC_LABEL = { ss1: 'Split-S', ss2: 'Split-S', ss3: 'Split-S', break: 'Break turn', imm1: 'Immelmann', imm2: 'Immelmann', boomA: 'Boom & zoom', boomZ: 'Zoom climb', hiyoyo: 'High yo-yo', loyoyo: 'Low yo-yo' };
-    // ---- 3D attitude and gun geometry (shared by the flight model, the guns and the drawing). Body axes: x forward, y left, z up; aircraft length = 1.
-    const V = {
-        add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mul: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
-        dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
-        norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, mix: (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
-    };
-    // forward / left / up vectors from heading, climb angle and roll (positive roll = left wing down)
-    function basisOf(h, g, r) {
-        const ch = Math.cos(h), sh = Math.sin(h), cg = Math.cos(g), sg = Math.sin(g), c = Math.cos(r), s = Math.sin(r);
-        const f = [cg * ch, cg * sh, sg], l0 = [-sh, ch, 0], u0 = [-sg * ch, -sg * sh, cg];
-        return { f, u: V.add(V.mul(u0, c), V.mul(l0, s)), l: V.sub(V.mul(l0, c), V.mul(u0, s)) };
-    }
-    function squareUp(f, u) { f = V.norm(f); u = V.norm(V.sub(u, V.mul(f, V.dot(f, u)))); return { f, u, l: V.cross(u, f) }; }   // keep the three axes at right angles
+    // ---- 3D attitude and gun geometry (shared by the flight model, the guns and the drawing) now come from sky-models.js. Body axes: x forward, y left, z up; aircraft length = 1.
+    const { V, basisOf, squareUp } = SM;
     const SK_MUZZLES = [[.5, .022, .028], [.5, -.022, .028]];          // two nose guns in body axes
     const skPlaneScale = p => 1 + Math.max(0, p.z || 0) / 3000 * .7;  // higher aircraft are drawn bigger (closer to the camera), so their guns sit further out too
     const skLeadTime = (p, d) => skClamp((d - (SK_MUZZLES[0][0] * SK_SPRITE_M * skPlaneScale(p) - 6)) / SK_MUZZLE, 0, 2.2);   // seconds of target lead
@@ -81,13 +72,28 @@
                 default: return { x: -ax - m, y: spread + j };
             }
         }
-        const rz = [2600, 2000, 1700, 2300, 1450], lz = [1500, 2400, 1800, 2800, 2000];     // mixed altitudes so both sides have energy to trade
-        for (let i = 0; i < 5; i++) {
-            const a = spawnPoint(D.sides[0], i, 5), b = spawnPoint(D.sides[1], i, 5);
-            D.planes.push(basePlane('raf', 'Spitfire R' + (i + 1), a.x, a.y, rz[i] + rnd(-100, 100), Math.atan2(-a.y, -a.x) + rnd(-.05, .05), 150));
-            D.planes.push(basePlane('lw', 'Bf 109 L' + (i + 1), b.x, b.y, lz[i] + rnd(-100, 100), Math.atan2(-b.y, -b.x) + rnd(-.05, .05), 148));
+        // per-type figures from the roster (sky-models.js): G limit, roll rate, never-exceed speed, toughness, gun punch, gun positions, size
+        function applySpec(p, id) {
+            const a = SM.AC[id] || SM.AC[p.team === 'raf' ? 'spit' : 'bf109'];
+            p.type = a.id; p.spec = a; p.mk = a.mk; p.sz = a.sz || 1; if (a.thrust !== undefined) p.thrust = a.thrust;
+            p.nLim = a.nLim || 6; p.rollMax = a.rollMax || 2.6; p.rollAcc = a.rollAcc || 12; p.vne = a.vne || 260; p.tough = a.tough || 1; p.dmgMul = a.dmg || 1; p.muz = a.muz || null;
+            return p;
         }
-        addLog('Fighters inbound from the edges of the map');
+        // the two flights: from a roster { raf: [[type, n], ...], lw: [...], alt: { raf: [lo, hi], lw: [lo, hi] } } (an engagement from history), or the original 5 Spitfires against 5 Bf 109s
+        const roster = cfg.roster || { raf: [['spit', 5]], lw: [['bf109', 5]] };
+        D.scn = cfg.scn || null; D.fleet = cfg.fleet || { raf: { name: 'RAF', plural: 'Spitfires' }, lw: { name: 'Luftwaffe', plural: 'Bf 109s' } };
+        const rz = [2600, 2000, 1700, 2300, 1450], lz = [1500, 2400, 1800, 2800, 2000];     // default mixed altitudes so both sides have energy to trade
+        for (const team of ['raf', 'lw']) {
+            const types = []; roster[team].forEach(([t, k]) => { for (let q = 0; q < k; q++) types.push(t); });
+            const n = types.length, side = team === 'raf' ? D.sides[0] : D.sides[1], alt = roster.alt && roster.alt[team];
+            types.forEach((t, i) => {
+                const a = spawnPoint(side, i, n), z = alt ? alt[0] + (alt[1] - alt[0]) * (((i * 5) % n) / Math.max(1, n - 1)) + rnd(-90, 90) : (team === 'raf' ? rz : lz)[i % 5] + rnd(-100, 100);
+                const ac = SM.AC[t] || SM.AC[team === 'raf' ? 'spit' : 'bf109'];
+                const p = basePlane(team, ac.short + ' ' + (team === 'raf' ? 'R' : 'L') + (i + 1), a.x, a.y, z, Math.atan2(-a.y, -a.x) + rnd(-.05, .05), ac.advSpd || (team === 'raf' ? 150 : 148));
+                applySpec(p, t); D.planes.push(p);
+            });
+        }
+        addLog(D.scn ? D.scn.date + ': ' + D.scn.place : 'Fighters inbound from the edges of the map');
 
         function integrate(p, dt) {
             const vh = p.speed * Math.cos(p.gam);
@@ -100,9 +106,9 @@
              dv/dt = thrust - drag v^2 - g sin(gam) - induced drag in hard turns.  Past the vertical the nose flips over (loops work). */
         function flight(p, dt, cmd) {
             if (cmd.roll !== undefined) p.rollCmd = cmd.roll;
-            const wantR = skClamp(skAng(p.rollCmd - p.roll) * 4.5, -2.6, 2.6);          // roll rate eases in and out
-            p.rollV += skClamp(wantR - p.rollV, -12 * dt, 12 * dt); p.roll = skAng(p.roll + p.rollV * dt);
-            const n = skClamp(cmd.n, -1.5, 6), v = Math.max(p.speed, 40);
+            const rm = p.rollMax || 2.6, ra = p.rollAcc || 12, wantR = skClamp(skAng(p.rollCmd - p.roll) * 4.5, -rm, rm);          // roll rate eases in and out (limits per aircraft type)
+            p.rollV += skClamp(wantR - p.rollV, -ra * dt, ra * dt); p.roll = skAng(p.roll + p.rollV * dt);
+            const n = skClamp(cmd.n, -1.5, p.nLim || 6), v = Math.max(p.speed, 40);
             p.n = n;
             p.gam += (SK_G / v) * (n * Math.cos(p.roll) - Math.cos(p.gam)) * dt;
             p.h += (SK_G / v) * n * Math.sin(p.roll) / Math.max(.15, Math.cos(p.gam)) * dt;
@@ -110,7 +116,7 @@
                 p.gam = (p.gam > 0 ? Math.PI : -Math.PI) - p.gam; p.h += Math.PI; p.roll = skAng(p.roll + Math.PI); p.rollCmd = skAng(p.rollCmd + Math.PI);
             }
             const k = 1.5e-4, ind = Math.abs(n) > 1 ? 0.15 * (Math.abs(n) - 1) ** 2 : 0;
-            p.speed = skClamp(p.speed + (p.thrust - k * v * v - SK_G * Math.sin(p.gam) - ind) * dt, 52, 260);
+            p.speed = skClamp(p.speed + (p.thrust - k * v * v - SK_G * Math.sin(p.gam) - ind) * dt, 52, p.vne || 260);
             integrate(p, dt);
         }
         function holdGam(p, gt, roll, nmax) {
@@ -140,12 +146,17 @@
             while (n > 0) { if (rng() < Math.min(1, n)) emit('smoke', p.x + rnd(-3, 3), p.y + rnd(-3, 3), rnd(-4, 4), rnd(-4, 4), rnd(1.5, 3.5), 3, rnd(12, 22), { a: dark ? .55 : .35, dark, z: p.z }); n--; }
         }
         function shoot(p) {
-            const B = skGunAxes(p), size = SK_SPRITE_M * skPlaneScale(p);
-            for (const m of SK_MUZZLES) {
-                const a = p.h + (rng() - .5) * 0.03, g = p.gam + (rng() - .5) * 0.03, cg = Math.cos(g);
+            const B = skGunAxes(p), size = SK_SPRITE_M * skPlaneScale(p) * (p.sz || 1);
+            for (const m of (p.muz || SK_MUZZLES)) {
+                let a = p.h + (rng() - .5) * 0.03, g = p.gam + (rng() - .5) * 0.03;
+                if (m.length > 3 && !(m[3] === 1 && !m[4] && !m[5])) {                           // angled guns (the night fighter's upward cannon) aim along their own axis
+                    const d = [0, 1, 2].map(i => B.f[i] * m[3] + B.l[i] * m[4] + B.u[i] * m[5]), dl = Math.hypot(d[0], d[1], d[2]) || 1;
+                    a = Math.atan2(d[1], d[0]) + (rng() - .5) * .03; g = Math.asin(skClamp(d[2] / dl, -1, 1)) + (rng() - .5) * .03;
+                }
+                const cg = Math.cos(g);
                 const o = [0, 1, 2].map(i => (B.f[i] * m[0] + B.l[i] * m[1] + B.u[i] * m[2]) * size);
                 const x = p.x + o[0], y = p.y + o[1], z = p.z + o[2];
-                D.bullets.push({ x, y, z, sx: x, sy: y, from: [p.x, p.y, p.z], vx: Math.cos(a) * cg * SK_MUZZLE + p.vx, vy: Math.sin(a) * cg * SK_MUZZLE + p.vy, vz: Math.sin(g) * SK_MUZZLE + p.vz, life: SK_BULLET_LIFE, team: p.team, owner: p });
+                D.bullets.push({ x, y, z, sx: x, sy: y, from: [p.x, p.y, p.z], vx: Math.cos(a) * cg * SK_MUZZLE + p.vx, vy: Math.sin(a) * cg * SK_MUZZLE + p.vy, vz: Math.sin(g) * SK_MUZZLE + p.vz, life: SK_BULLET_LIFE, team: p.team, owner: p, dm: p.dmgMul || 1 });
             }
             p.flash = 0.06; D.shots++; if (hooks.gun) hooks.gun(p);
         }
@@ -284,7 +295,7 @@
                         b.life = 0;
                         for (let i = 0; i < 4; i++) emit('spark', e.x, e.y, rnd(-40, 40) + e.vx, rnd(-40, 40) + e.vy, rnd(.15, .4), 1.2, .4, { z: e.z });
                         if (hooks.hit) hooks.hit(e, b.owner); D.hits++; D.lastHitT = D.t;
-                        e.hp -= rnd(5, 10) * 2.6;
+                        e.hp -= rnd(5, 10) * 2.6 * (b.dm || 1) / (e.tough || 1);
                         if (e.hp <= 0 && e.state === 'alive') kill(e, b.owner);
                         break;
                     }
@@ -358,9 +369,11 @@
         return null;
     }
     // the line shown at the bottom of the page when one side has no planes left. rafAlive / lwAlive = survivors, score = kills per side
-    function skyResultText(msg, rafAlive, lwAlive, score) {
+    function skyResultText(msg, rafAlive, lwAlive, score, fleet) {
         const pl = (n, one, many) => n + ' ' + (n === 1 ? one : many);
         score = score || { raf: 0, lw: 0 };
+        if (fleet && msg === 'RAF victory') return fleet.raf.name + ' victory \u2014 ' + pl(rafAlive, 'aircraft survives', 'aircraft survive') + ', ' + score.raf + ' enemy down';       // a historical engagement: its own side names
+        if (fleet && msg === 'Luftwaffe victory') return fleet.lw.name + ' victory \u2014 ' + pl(lwAlive, 'aircraft survives', 'aircraft survive') + ', ' + score.lw + ' enemy down';
         if (msg === 'RAF victory') return 'RAF victory \u2014 ' + pl(rafAlive, 'Spitfire survives', 'Spitfires survive') + ', ' + pl(score.raf, 'Bf 109 shot down', 'Bf 109s shot down');
         if (msg === 'Luftwaffe victory') return 'Luftwaffe victory \u2014 ' + pl(lwAlive, 'Bf 109 survives', 'Bf 109s survive') + ', ' + pl(score.lw, 'Spitfire shot down', 'Spitfires shot down');
         if (msg === 'Mutual destruction') return 'Mutual destruction \u2014 no one survived';
@@ -388,13 +401,14 @@
         auto: store.get('auto', '1') === '1', sound: store.get('sound', '1') === '1',
         altitude: store.get('altitude', '1') === '1', names: store.get('names', '1') === '1', hud: store.get('hud', '1') === '1',
         zoom: clamp(+store.get('zoomHi', 16) || 16, 4, 20), zoomLo: clamp(+store.get('zoomLo', 5) || 5, 3, 19), idle: clamp(+store.get('idle', 30) || 30, 5, 120),
-        speed: clamp(+store.get('speed', 1) || 1, .5, 3), size: clamp(+store.get('size', 1) || 1, .5, 2.5)
+        speed: clamp(+store.get('speed', 1) || 1, .5, 3), size: clamp(+store.get('size', 1) || 1, .5, 2.5),
+        engage: store.get('engage', 'random')                          // 'random' (a historical engagement each time), a HIST key, or 'classic' (5 Spitfires v 5 Bf 109s)
     };
     let overlaysOn = false;
     const dinoZoom = () => { try { const v = parseFloat(localStorage.getItem('ae.dino.zoom')); return isFinite(v) ? v : 17; } catch (e) { return 17; } };
     const trigZoom = () => skyEffectiveZoom(P.zoom, dinoZoom());          // ceiling: planes only at or below this zoom
     const floorZoom = () => skyZoomFloor(P.zoomLo, trigZoom());           // floor: nothing below this zoom
-    const dinoRunning = () => { try { return !!(window.DinoEgg && window.DinoEgg.state && window.DinoEgg.state().sceneRunning); } catch (e) { return false; } };
+    const dinoRunning = () => { try { return !!((window.DinoEgg && window.DinoEgg.state && window.DinoEgg.state().sceneRunning) || (window.TasRaidEgg && window.TasRaidEgg.isRunning())); } catch (e) { return false; } };   // (a Tasmania raid also keeps the dogfight away)
     let dinoHeld = false;                                           // true while this egg has switched the dinosaurs' auto trigger off
     function dinoPause() { try { if (window.DinoEgg && window.DinoEgg.set) { window.DinoEgg.set({ autoTrigger: false }); dinoHeld = true; } } catch (e) {} }
     function dinoRestore() {
@@ -625,7 +639,7 @@
     let resultTimer = 0;
     function showResult(D) {
         const a = D.planes.filter(p => p.team === 'raf' && p.state === 'alive').length, b = D.planes.filter(p => p.team === 'lw' && p.state === 'alive').length;
-        resultEl.querySelector('.sr-t').textContent = skyResultText(D.endMsg, a, b, D.score);
+        resultEl.querySelector('.sr-t').textContent = skyResultText(D.endMsg, a, b, D.score, D.scn ? D.fleet : null);
         resultEl.classList.toggle('raf', D.endMsg === 'RAF victory'); resultEl.classList.toggle('lw', D.endMsg === 'Luftwaffe victory');
         resultEl.classList.add('on'); clearTimeout(resultTimer);
     }
@@ -640,223 +654,24 @@
     sizeCanvas();
     map.on('resize', sizeCanvas); window.addEventListener('resize', sizeCanvas);
 
-    /* =====================================================================
-       3D AIRCRAFT (1.8.0, from the standalone dogfight page): one small polygon model per type, drawn on the 2D canvas. The attitude is a real 3D
-       rotation, so banking, loops and inverted flight are continuous: there is no separate upside-down picture. Spitfire: elliptical wing, large radiator
-       under the right wing, oil cooler under the left, roundels. Bf 109: straight tapered wing, twin radiators, yellow nose, crosses.
-       ===================================================================== */
-    const hex=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16));
-    const shade=(c,k,a)=>`rgba(${c.map(v=>Math.round(clamp(v*k,0,255))).join(',')},${a===undefined?1:a})`;
-    const SUN=V.norm([-.35,.4,.85]);
-    const light=n=>.68+.46*Math.max(0,V.dot(n,SUN))+.06*Math.max(0,-n[2]);
-
-    function buildModel(team){
-      const raf=team==='raf';
-      const C={top:hex(raf?'#5d6e3a':'#74857c'),camo:hex(raf?'#7a6241':'#55655f'),under:hex(raf?'#a9cb9d':'#86bcdc'),
-        nose:hex(raf?'#c8202a':'#e8c21a'),tip:hex(raf?'#c8202a':'#2b3033'),glass:hex('#a9cde6'),dark:hex('#222c30'),
-        bay:hex(raf?'#718f6d':'#587f98'),wheel:hex('#39464a'),hub:hex('#9aa6a8'),
-        blue:hex('#1c3f9a'),white:hex('#f4f4f0'),red:hex('#c8202a'),black:hex('#111111')};
-      const ring=(cx,cy,r,n=14)=>Array.from({length:n},(_,i)=>[cx+r*Math.cos(i/n*6.2832),cy+r*Math.sin(i/n*6.2832)]);
-      const rect=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
-      const roundel=(x,y,r)=>[[ring(x,y,r),C.blue],[ring(x,y,r*.68),C.white],[ring(x,y,r*.34),C.red]];
-      const plus=(x,y,a,w)=>[[x-a,y-w],[x-w,y-w],[x-w,y-a],[x+w,y-a],[x+w,y-w],[x+a,y-w],[x+a,y+w],[x+w,y+w],[x+w,y+a],[x-w,y+a],[x-w,y+w],[x-a,y+w]];
-      const cross=(x,y,a)=>[[plus(x,y,a*1.14,a*.46),C.white],[plus(x,y,a,a*.27),C.black]];
-
-      /* flying surfaces: leading and trailing edge points from root to tip */
-      let wingLE,wingTE,tailLE,tailTE;
-      if(raf){   // the Spitfire's elliptical wing and tailplane
-        const ys=[0,.07,.14,.21,.28,.35,.41,.455,.483,.5];
-        const ell=(y,span,chord)=>chord*Math.sqrt(Math.max(0,1-(y/span)**2));
-        wingLE=ys.map(y=>[.025+.4*ell(y,.5,.27),y]);wingTE=ys.map(y=>[.025-.6*ell(y,.5,.27),y]);
-        const ts=[0,.05,.1,.14,.168,.18];
-        tailLE=ts.map(y=>[-.405+.4*ell(y,.18,.13),y]);tailTE=ts.map(y=>[-.405-.6*ell(y,.18,.13),y]);
-      }else{     // the Bf 109's straight taper and square tips
-        wingLE=[[.14,0],[.04,.465],[.015,.495],[-.01,.5]];wingTE=[[-.12,0],[-.085,.465],[-.072,.495],[-.05,.5]];
-        tailLE=[[-.34,0],[-.395,.17],[-.42,.18]];tailTE=[[-.47,0],[-.47,.17],[-.455,.18]];
-      }
-      const surface=(le,te,side,z0,k,topDecals,botDecals)=>{
-        const put=([x,y])=>[x,side*y,z0+k*y];
-        const pts=[...le.map(put),...te.slice().reverse().map(put)];
-        const dec=list=>list.map(([poly,col])=>({pts:poly.map(([x,y])=>put([x,y])),col}));
-        const my=le[le.length-1][1]*.45;
-        return {pts,n:V.norm([0,-k*side,1]),mid:put([0,my]),top:dec(topDecals(side)),bot:dec(botDecals(side))};
-      };
-      const wingTop=s=>raf?[
-          [s>0?[[.2,.07],[0,.17],[-.2,.12],[-.2,.23],[-.01,.29],[.2,.21]]:[[.2,.2],[.01,.27],[-.2,.23],[-.2,.4],[0,.36],[.2,.41]],C.camo],
-          ...roundel(-.005,.34,.062)]:[
-          [s>0?[[.2,.09],[-.2,.24],[-.2,.34],[.2,.2]]:[[.2,.26],[-.2,.1],[-.2,.19],[.2,.37]],C.camo],
-          ...cross(-.012,.34,.052)];
-      // undersides: wheel wells, radiators and national markings. On the Spitfire the big radiator is under the right wing.
-      const wingBot=s=>{
-        const d=[[[[.04,.055],[.028,.2],[.008,.2],[.02,.055]],C.wheel],[ring(.022,.205,.032),C.wheel],[ring(.022,.205,.012,8),C.hub]];
-        if(raf){
-          if(s<0)d.push([rect(-.135,.07,.1,.11),C.bay],[rect(-.062,.08,.027,.09),C.dark]);
-          else d.push([rect(-.1,.075,.055,.055),C.bay],[rect(-.064,.083,.019,.04),C.dark]);
-          d.push([[[-.098,.1],[-.092,.1],[-.092,.4],[-.098,.4]],C.bay],...roundel(-.005,.34,.066));
-        }else d.push([rect(-.095,.07,.075,.09),C.bay],[rect(-.044,.078,.024,.074),C.dark],
-          [[[-.082,.1],[-.076,.1],[-.058,.45],[-.064,.45]],C.bay],...cross(-.012,.34,.056));
-        return d;
-      };
-      const none=()=>[];
-      const wings=[1,-1].map(s=>surface(wingLE,wingTE,s,-.028,.095,wingTop,wingBot));
-      const tails=[1,-1].map(s=>surface(tailLE,tailTE,s,.008,0,none,none));
-
-      /* fuselage: elliptical cross-sections from tail to spinner */
-      const ST=[ // x, half-width, half-height, centre height
-        [-.485,.004,.008,.022],[-.45,.014,.022,.019],[-.36,.025,.036,.013],[-.24,.039,.05,.006],[-.1,.054,.066,0],[.04,.061,.071,0],
-        [.17,.06,.068,0],[.29,.053,.058,0],[.37,.047,.048,0],[.405,.043,.043,0],[.455,.031,.031,0],[.49,.017,.017,0],[.51,.002,.002,0]];
-      const N=12,body=[];
-      const at=(s,t)=>[s[0],s[1]*Math.cos(t),s[3]+s[2]*Math.sin(t)];
-      for(let i=0;i<ST.length-1;i++){
-        const a=ST[i],b=ST[i+1],slope=-((b[1]+b[2])-(a[1]+a[2]))/2/(b[0]-a[0]);
-        for(let j=0;j<N;j++){
-          const t0=j/N*6.2832,t1=(j+1)/N*6.2832,tm=(t0+t1)/2,xm=(a[0]+b[0])/2;
-          const under=Math.sin(tm)<-.45;
-          let col=under?C.under:((i*2+(j<N/4?0:3))%7<3?C.camo:C.top);
-          if(raf){if(xm>.4)col=C.nose}else{if(xm>.3)col=C.nose;if(xm>.45)col=C.tip}
-          body.push({pts:[at(a,t0),at(a,t1),at(b,t1),at(b,t0)],n:V.norm([slope,Math.cos(tm),Math.sin(tm)]),col});
-        }
-      }
-      const sideDecals=[];
-      for(const s of [1,-1]){
-        const y=s*.052,list=raf?roundel(-.175,.004,.036):cross(-.2,.006,.03);
-        for(const [poly,col] of list)sideDecals.push({pts:poly.map(([x,z])=>[x,y,z]),n:[0,s,0],col});
-      }
-      const bellyDecals=[];
-      const belly=(poly,z,col)=>bellyDecals.push({pts:poly.map(([x,y])=>[x,y,z]),n:[0,0,-1],col});
-      const oval=(x,rx,ry)=>ring(0,0,1).map(([cx,cy])=>[x+cx*rx,cy*ry]);
-      if(raf){belly(oval(.1,.075,.027),-.073,C.bay);belly(oval(.155,.018,.021),-.075,C.dark)}
-      else{belly(oval(.275,.068,.034),-.066,C.bay);belly(oval(.32,.022,.026),-.068,C.dark)}
-      belly(oval(-.39,.017,.014),-.034,C.dark);
-
-      const fin=raf?[[-.3,.034],[-.37,.09],[-.415,.15],[-.45,.175],[-.485,.165],[-.5,.12],[-.49,.025]]
-                   :[[-.3,.034],[-.405,.15],[-.435,.17],[-.48,.165],[-.5,.11],[-.49,.025]];
-      const stripe=(x,col)=>[[[x,.06],[x-.018,.06],[x-.018,.125],[x,.125]],col];
-      const finParts={pts:fin.map(([x,z])=>[x,0,z]),n:[0,1,0],mid:[-.43,0,.09],
-        dec:(raf?[stripe(-.4,C.red),stripe(-.418,C.white),stripe(-.436,C.blue)]:[]).map(([p,col])=>({pts:p.map(([x,z])=>[x,0,z]),col}))};
-
-      /* canopy bubble */
-      const CS=[[-.085,.008,.004,.056],[-.05,.026,.03,.06],[.02,.032,.044,.062],[.085,.03,.038,.062],[.135,.012,.004,.06]];
-      const canopy=[],M=6;
-      const cp=(s,t)=>[s[0],s[1]*Math.cos(t),s[3]+s[2]*Math.sin(t)];
-      for(let i=0;i<CS.length-1;i++)for(let j=0;j<M;j++){
-        const t0=j/M*3.1416,t1=(j+1)/M*3.1416,tm=(t0+t1)/2,a=CS[i],b=CS[i+1];
-        canopy.push({pts:[cp(a,t0),cp(a,t1),cp(b,t1),cp(b,t0)],n:V.norm([-(b[2]-a[2])/(b[0]-a[0])*Math.sin(tm),Math.cos(tm),Math.sin(tm)]),col:C.glass,frame:j===0||j===M-1});
-      }
-      const plan=[...ST.map(s=>[s[0],s[1],0]),...ST.slice().reverse().map(s=>[s[0],-s[1],0])];
-      const profile=[...ST.map(s=>[s[0],0,s[3]+s[2]]),...ST.slice().reverse().map(s=>[s[0],0,s[3]-s[2]])];
-      return {C,wings,tails,body,sideDecals,bellyDecals,fin:finParts,canopy,plan,profile,edge:raf?'rgba(25,38,18,.75)':'rgba(18,32,42,.75)'};
-    }
-
-    const MODELS = { raf: buildModel('raf'), lw: buildModel('lw') };
-
-    /* Draw one aircraft.
-       B     attitude {f,l,u} in world axes        S      length in world units
-       proj  world offset from the aircraft's centre -> [screen x, screen y, nearness]
-       view  world offset -> vector from that point toward the viewer
-       o     {px: on-screen length, dead, flash, prop: propeller angle, wire: line colour} */
-    function renderPlane(g,team,B,S,proj,view,o){
-      const M=MODELS[team],{f,l,u}=B,px=o.px;
-      const dir=n=>[f[0]*n[0]+l[0]*n[1]+u[0]*n[2],f[1]*n[0]+l[1]*n[1]+u[1]*n[2],f[2]*n[0]+l[2]*n[1]+u[2]*n[2]];
-      const off=p=>V.mul(dir(p),S);
-      const P=p=>proj(off(p));
-      const trace=(pts,open)=>{g.beginPath();pts.forEach((p,i)=>{const q=P(p);i?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])});if(!open)g.closePath()};
-      if(o.wire){
-        g.strokeStyle=o.wire;g.lineJoin='round';
-        for(const part of [...M.wings,...M.tails,M.fin,{pts:M.plan},{pts:M.profile}]){trace(part.pts);g.stroke()}
-        return;
-      }
-      const facing=(n,mid)=>V.dot(n,V.norm(view(off(mid))));
-      const col=(c,k)=>shade(o.dead?[48,48,44]:c,k);
-      const poly=(pts,fill,seam)=>{trace(pts);g.fillStyle=fill;g.fill();if(seam){g.strokeStyle=fill;g.lineWidth=.7;g.stroke()}};
-      const edge=()=>{g.strokeStyle=o.dead?'#111':M.edge;g.lineWidth=clamp(px*.012,.7,2);g.lineJoin='round';g.stroke()};
-      const surface=(s,top)=>{
-        let n=dir(s.n);if(!top)n=V.mul(n,-1);
-        const k=light(n),base=top?M.C.top:M.C.under;
-        poly(s.pts,col(base,k));
-        const dec=top?s.top:s.bot;
-        if(!o.dead&&dec.length&&px>11){g.save();trace(s.pts);g.clip();for(const d of dec)poly(d.pts,col(d.col,k));g.restore()}
-        trace(s.pts,true);edge();        // outline left open along the root so no seam shows down the middle
-      };
-      const solid=faces=>{
-        const list=[];
-        for(const q of faces){
-          const mid=V.mul(V.add(q.pts[0],q.pts[2]),.5);
-          if(facing(dir(q.n),mid)>-.04)list.push([proj(off(mid))[2],q]);
-        }
-        list.sort((a,b)=>a[0]-b[0]);
-        for(const [,q] of list){poly(q.pts,col(q.col,light(dir(q.n))),true);if(q.frame&&px>40){g.strokeStyle='rgba(20,30,35,.55)';g.lineWidth=px*.006;g.stroke()}}
-      };
-      const fuselage=()=>{
-        solid(M.body);
-        if(!o.dead&&px>18)for(const d of [...M.sideDecals,...M.bellyDecals]){
-          const n=dir(d.n);if(facing(n,d.pts[0])>.2)poly(d.pts,col(d.col,light(n)));
-        }
-      };
-      const fin=()=>{
-        let n=dir(M.fin.n);if(facing(n,M.fin.mid)<0)n=V.mul(n,-1);
-        const k=light(n);poly(M.fin.pts,col(M.C.top,k));
-        if(!o.dead&&px>18)for(const d of M.fin.dec)poly(d.pts,col(d.col,k));
-        trace(M.fin.pts,true);edge();
-      };
-      const glass=()=>{
-        solid(M.canopy);
-        if(!o.dead&&facing(u,[.04,0,.1])>.2){const a=P([.065,.012,.102]),b=P([-.01,.014,.106]);g.strokeStyle='rgba(255,255,255,.75)';g.lineCap='round';g.lineWidth=Math.max(.8,px*.012);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke()}
-      };
-      const prop=()=>{
-        if(o.dead)return;
-        const R=.15,pt=(a,r)=>[.485,Math.cos(a)*r,Math.sin(a)*r];
-        trace(Array.from({length:20},(_,i)=>pt(i/20*6.2832,R)));g.fillStyle='rgba(215,230,240,.13)';g.fill();
-        g.strokeStyle='rgba(240,245,250,.28)';g.lineWidth=Math.max(.5,px*.005);g.stroke();
-        for(let b=0;b<3;b++){const a=(o.prop||0)+b*2.0944;trace([pt(a,.015),pt(a-.11,R*.97),pt(a+.11,R*.97)]);g.fillStyle='rgba(20,24,28,.3)';g.fill()}
-      };
-      // Draw order from the geometry: low wing, then fuselage, then fin and canopy on top, mirrored when seen from below.
-      const above=facing(u,[0,0,0])>=0,ahead=facing(f,[.5,0,0])>=0;
-      const flat=[...M.tails,...M.wings].map(s=>({s,top:facing(dir(s.n),s.mid)>=0,d:P(s.mid)[2]})).sort((a,b)=>a.d-b.d);
-      const upper=[[fin,P(M.fin.mid)[2]],[glass,P([.02,0,.1])[2]]].sort((a,b)=>a[1]-b[1]);
-      if(!ahead)prop();
-      for(const w of flat)if(w.top)surface(w.s,true);
-      if(!above)upper.forEach(x=>x[0]());
-      fuselage();
-      if(above)upper.forEach(x=>x[0]());
-      for(const w of flat)if(!w.top)surface(w.s,false);
-      if(ahead)prop();
-      if(o.flash){
-        g.globalCompositeOperation='lighter';g.fillStyle='rgba(255,210,120,.9)';
-        for(const m of SK_MUZZLES){const q=P(m);g.beginPath();g.arc(q[0],q[1],Math.max(1,px*.04),0,6.283);g.fill()}
-        g.globalCompositeOperation='source-over';
-      }
-    }
-    // flat outline of the aircraft projected straight down, as one even-toned shadow
-    function shadowPlane(g,team,B,S,ground,alpha){
-      const M=MODELS[team],{f,l,u}=B;
-      g.beginPath();
-      for(const part of [...M.wings,...M.tails,{pts:M.plan}]){
-        const q=part.pts.map(p=>ground([(f[0]*p[0]+l[0]*p[1]+u[0]*p[2])*S,(f[1]*p[0]+l[1]*p[1]+u[1]*p[2])*S,(f[2]*p[0]+l[2]*p[1]+u[2]*p[2])*S]));
-        if(q.some(v=>!v))continue;
-        let area=0;q.forEach((a,i)=>{const b=q[(i+1)%q.length];area+=a[0]*b[1]-b[0]*a[1]});
-        if(area<0)q.reverse();            // same winding everywhere so overlaps don't cancel
-        q.forEach((a,i)=>i?g.lineTo(a[0],a[1]):g.moveTo(a[0],a[1]));g.closePath();
-      }
-      g.fillStyle=`rgba(0,0,0,${alpha})`;g.fill();
-    }
-
+    // the polygon models (parametric, one per aircraft type) and their drawing come from sky-models.js
+    const { hex, shade, light, MODELS, renderPlane, shadowPlane } = SM;
 
     // The picture follows the flight model with a touch of easing so snap inputs look like a real aircraft moving. Only the roll is eased:
     // the nose always points exactly along the flight path (and the guns). The eased attitude is kept in p.att (p.vis already means "on screen").
-    function attitudeOf(p) {
-        const D = sim.D, dt = p.avt === undefined ? -1 : D.t - p.avt; p.avt = D.t;
-        const tgt = basisOf(p.h, p.gam, p.roll);
-        if (!p.att || dt < 0 || dt > .5) p.att = tgt;
-        else if (dt > 0) { const k = 1 - Math.exp(-dt / .13); p.att = squareUp(tgt.f, V.mix(p.att.u, tgt.u, k)); }
-        return p.att;
+    function attitudeOf(p, vis) {                      // vis: the 3D view, where heights are squeezed, so the nose pitch follows the squeezed path
+        const D = sim.D, ka = vis ? 'att3' : 'att', kt = vis ? 'avt3' : 'avt', dt = p[kt] === undefined ? -1 : D.t - p[kt]; p[kt] = D.t;
+        const tgt = basisOf(p.h, vis ? SM.visGam(p.gam, p.z * S.gs) : p.gam, p.roll);
+        if (!p[ka] || dt < 0 || dt > .5) p[ka] = tgt;
+        else if (dt > 0) { const k = 1 - Math.exp(-dt / .13); p[ka] = squareUp(tgt.f, V.mix(p[ka].u, tgt.u, k)); }
+        return p[ka];
     }
     // seen from straight overhead, matching the map: body offset in world axes -> screen
     const overhead = (X, Y) => o => [X + o[0], Y - o[1], o[2]], fromAbove = () => [0, 0, 1];
     function drawPlane(p, X, Y, S, sx, sy, Sg) {
         const B = attitudeOf(p);
-        shadowPlane(ctx, p.team, B, Sg, o => [X + Sg * .18 + sx + o[0], Y + Sg * .26 + sy - o[1]], .28);
-        renderPlane(ctx, p.team, B, S, overhead(X, Y), fromAbove, { px: S, dead: p.state === 'dying', flash: p.flash > 0, prop: sim.D.t * 37 + p.id });
+        shadowPlane(ctx, p.mk || p.team, B, Sg, o => [X + Sg * .18 + sx + o[0], Y + Sg * .26 + sy - o[1]], .28);
+        renderPlane(ctx, p.mk || p.team, B, S, overhead(X, Y), fromAbove, { px: S, dead: p.state === 'dying', flash: p.flash > 0, prop: sim.D.t * 37 + p.id });
     }
     /* ---- Underside close-up (1.8.0): both aircraft, large, rolling over. Works with or without a dogfight running. ---- */
     const bellyEl = document.createElement('div'); bellyEl.className = 'skyegg-belly'; bellyEl.id = 'skyegg-belly'; bellyEl.hidden = true;
@@ -922,22 +737,29 @@
         const S0 = Math.max(6, SK_SPRITE_M * k * P.size), f = S0 / 40;
         const R = view.rect;
         ctx.lineCap = 'round';
-        for (const p of D.planes) {                                      // contrails
-            const tr = p.trail, n = tr.length; if (n < 2) continue;
-            for (let i = 1; i < n; i++) {
-                ctx.strokeStyle = `rgba(255,255,255,${(i / n) * .4})`; ctx.lineWidth = Math.max(1, S0 * .06 * (i / n));
-                ctx.beginPath(); ctx.moveTo(X(tr[i - 1].x), Y(tr[i - 1].y)); ctx.lineTo(X(tr[i].x), Y(tr[i].y)); ctx.stroke();
+        for (const p of D.planes) {                                      // contrails: 7 fading steps, one path each (a stroke per segment was ~1,400 strokes a frame in big fights)
+            const tr = p.trail, n = tr.length; if (n < 2) continue; const STEPS = 7;
+            for (let st = 0; st < STEPS; st++) {
+                const i0 = Math.max(1, Math.floor(st * n / STEPS)), i1 = Math.min(n, Math.floor((st + 1) * n / STEPS) + 1); if (i1 <= i0) continue;
+                const fr = (st + .5) / STEPS; ctx.strokeStyle = `rgba(255,255,255,${fr * .4})`; ctx.lineWidth = Math.max(1, S0 * .06 * fr);
+                ctx.beginPath(); ctx.moveTo(X(tr[i0 - 1].x), Y(tr[i0 - 1].y)); for (let i = i0; i < i1; i++) ctx.lineTo(X(tr[i].x), Y(tr[i].y)); ctx.stroke();
             }
         }
-        for (const q of D.parts) {                                       // smoke
-            if (q.type !== 'smoke') continue;
-            const u = q.t / q.max, r = Math.max(2.5 * f, (q.r0 + (q.r1 - q.r0) * u) * .2 * f);
-            ctx.fillStyle = q.dark ? `rgba(25,25,25,${q.a * (1 - u)})` : `rgba(210,210,210,${q.a * (1 - u)})`;
-            ctx.beginPath(); ctx.arc(X(q.x), Y(q.y), r, 0, 6.283); ctx.fill();
+        {                                                                 // smoke: grouped by dark / light and 5 fade levels, one fill per group
+            const grp = {};
+            for (const q of D.parts) {
+                if (q.type !== 'smoke') continue;
+                const u = q.t / q.max, lv = Math.min(4, Math.floor(q.a * (1 - u) * 5)), key = (q.dark ? 'd' : 'l') + lv; (grp[key] || (grp[key] = [])).push(q);
+            }
+            for (const key in grp) {
+                const lv = +key[1], al = (lv + .5) / 5; ctx.fillStyle = key[0] === 'd' ? `rgba(25,25,25,${al})` : `rgba(210,210,210,${al})`; ctx.beginPath();
+                for (const q of grp[key]) { const u = q.t / q.max, r = Math.max(2.5 * f, (q.r0 + (q.r1 - q.r0) * u) * .2 * f), x = X(q.x), y = Y(q.y); ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 6.283); }
+                ctx.fill();
+            }
         }
         const order = D.planes.filter(p => p.state !== 'dead').sort((a, b) => (a.z || 0) - (b.z || 0));   // lowest first; the shadow slides away as a plane climbs
         for (const p of order) {
-            const z = Math.max(0, p.z || 0), ps = S0 * (1 + z / 3000 * .7);
+            const z = Math.max(0, p.z || 0), ps = S0 * (1 + z / 3000 * .7) * (p.sz || 1);
             p.sx = X(p.x); p.sy = Y(p.y); p.sR = Math.max(ps * .55, 10); p.vis = p.sx >= R.x0 && p.sx <= R.x1 && p.sy >= R.y0 && p.sy <= R.y1;
             drawPlane(p, p.sx, p.sy, ps, Math.min(z * .04 * k, S0 * .9), Math.min(z * .06 * k, S0 * 1.3), S0);
             if (hl === p) { ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.sx, p.sy, p.sR + 4, 0, 6.283); ctx.stroke(); }
@@ -988,7 +810,7 @@
             if (h) { h.noticed = true; sndUnlock(); sndHover(h); }
         }
         if (h && overlaysOn && P.names && ptr) {
-            tipEl.textContent = h.name + ' · ' + (h.team === 'raf' ? 'RAF' : 'Luftwaffe') + ' · ' + (h.state === 'dying' ? 'going down' : h.tac ? SK_TAC_LABEL[h.tac] : 'engaging');
+            tipEl.textContent = h.name + ' · ' + sideLabel(h) + ' · ' + (h.state === 'dying' ? 'going down' : h.tac ? SK_TAC_LABEL[h.tac] : 'engaging');
             tipEl.style.left = (ptr.cx + 14) + 'px'; tipEl.style.top = (ptr.cy + 14) + 'px'; tipEl.style.display = 'block';
         } else tipEl.style.display = 'none';
     }
@@ -1007,22 +829,38 @@
         glowEl.classList.remove('on'); void glowEl.offsetWidth; glowEl.classList.add('on');
     }
     const eggKilled = () => { try { return !!(window.EggSession && window.EggSession.isKilled('sky')); } catch (e) { return false; } };   // killed with the stop hotkey: off until the window is closed
+    // which side a plane is on, in words: the historical engagement's own names (USAAF, IJN ...), else RAF / Luftwaffe
+    const sideLabel = p => (sim && sim.D && sim.D.scn) ? sim.D.fleet[p.team].short : (p.team === 'raf' ? 'RAF' : 'Luftwaffe');
+    const pickEngagement = () => { const H = SM.HIST; if (P.engage === 'classic') return null; if (P.engage !== 'random' && SM.HIST_BY[P.engage]) return SM.HIST_BY[P.engage]; return H[(Math.random() * H.length) | 0]; };
+    function fleetOf(h) {
+        const mk = t => ({ name: h[t].name, short: h[t].name.replace(/ (Fighter Command|Air Forces|Navy)$/, '').replace('Imperial Japanese', 'IJN').replace('US Army', 'USAAF'), label: h[t].label });
+        return { raf: mk('raf'), lw: mk('lw') };
+    }
     function startScene(manual) {
         if (S.running) return false;
         if (eggKilled()) { if (manual) showToast('Dogfights are off until you close this window', 'fa-plane'); return false; }
-        const v = makeView(performance.now()), R = v.rect, W = R.x1 - R.x0, H = R.y1 - R.y0;
-        if (W < 260 || H < 200) { if (manual) showToast('The visible map is too small for a dogfight', 'fa-plane'); return false; }
-        const cx = (R.x0 + R.x1) / 2, cy = (R.y0 + R.y1) / 2, ll = map.containerPointToLatLng([cx, cy]);
-        const sc = skyScale(W, H), sides = skyPickSides(Math.random);
-        S.ll = { lat: ll.lat, lng: ll.lng }; S.gs = sc.kpx * v.mppOf(ll.lat);          // ground metres per sim metre: the arena is the visible rectangle
-        sim = createSkySim({ ax: sc.ax, ay: sc.ay, sides, hooks: { log: () => { S.hudT = 0; }, gun: sndGun, hit: sndHit, whine: sndWhine, boom: sndBoom } });
+        const e3 = E3(), v = makeView(performance.now());
+        let R = v.rect, sc, ll;
+        if (e3) {                                                          // 3D: the arena is centred on what the camera looks at, sized from its range
+            const c = window.Earth3D.cam.get(), ov = e3.overlay.view(), ay = 2000, G = clamp(c.range * .5, 500, 30000);
+            R = { x0: 0, y0: 0, x1: ov.viewW, y1: ov.viewH }; sc = { ax: Math.min(4500, ay * ov.viewW / ov.viewH), ay, kpx: 1 }; ll = { lat: c.lat, lng: c.lng };
+            S.ll = { lat: ll.lat, lng: ll.lng }; S.gs = G / ay;
+        } else {
+            const W = R.x1 - R.x0, H = R.y1 - R.y0;
+            if (W < 260 || H < 200) { if (manual) showToast('The visible map is too small for a dogfight', 'fa-plane'); return false; }
+            const cx = (R.x0 + R.x1) / 2, cy = (R.y0 + R.y1) / 2; ll = map.containerPointToLatLng([cx, cy]); sc = skyScale(W, H);
+            S.ll = { lat: ll.lat, lng: ll.lng }; S.gs = sc.kpx * v.mppOf(ll.lat);
+        }
+        const sides = skyPickSides(Math.random);          // ground metres per sim metre: the arena is the visible rectangle
+        const scn = pickEngagement(); sim = createSkySim({ ax: sc.ax, ay: sc.ay, sides, roster: scn ? { raf: scn.raf.list, lw: scn.lw.list, alt: { raf: scn.raf.alt, lw: scn.lw.alt } } : null, scn: scn ? { key: scn.key, name: scn.name, date: scn.date, place: scn.place, out: scn.out, note: scn.note, g: scn.g } : null, fleet: scn ? fleetOf(scn) : null, hooks: { log: () => { S.hudT = 0; }, gun: sndGun, hit: sndHit, whine: sndWhine, boom: sndBoom } });
         S.running = true; S.paused = false; S.manual = !!manual; S.resultShown = false; hideResult(); S.last = performance.now(); S.hudT = 0; S.listT = 0; S.engT = 0; hl = null;
-        dinoPause(); sizeCanvas(); flashEdges(R);
-        showToast('\u2708\uFE0F Fighters scrambling: Spitfires from the ' + SKY_SIDE_NAMES[sides[0]] + ', Messerschmitts from the ' + SKY_SIDE_NAMES[sides[1]] + '\u2026', 'fa-plane');
+        dinoPause(); sizeCanvas(); if (!e3) flashEdges(R);
+        showToast(scn ? '\u2708\uFE0F ' + scn.name + ' (' + scn.date + ', ' + scn.place + '): ' + scn.raf.name + ' from the ' + SKY_SIDE_NAMES[sides[0]] + ', ' + scn.lw.name + ' from the ' + SKY_SIDE_NAMES[sides[1]] + '\u2026' : '\u2708\uFE0F Fighters scrambling: Spitfires from the ' + SKY_SIDE_NAMES[sides[0]] + ', Messerschmitts from the ' + SKY_SIDE_NAMES[sides[1]] + '\u2026', 'fa-plane');
         syncButtons(); S.raf = requestAnimationFrame(frame);
         return true;
     }
     function endScene(msg) {
+        detach3();
         if (!S.running) return;
         if (!msg && sim && sim.D.over && !sim.D.aborted) {                                  // a fight that ends in one step (everyone down) still names its winner
             if (!S.resultShown) { S.resultShown = true; showResult(sim.D); }
@@ -1049,6 +887,78 @@
         if (Snd.ctx) (S.paused ? Snd.ctx.suspend() : Snd.ctx.resume()).catch(() => {});
         syncButtons();
     }
+
+    /* ============================ 3D VIEW (1.22.0): the same fight inside Earth3D's free camera ============================
+       The sim is unchanged (x east, y north, z up, in "sim metres"; S.gs ground metres per sim metre, S.ll the arena centre). Each plane is a
+       three.js model (SkyModels.toThree) put into Earth3D's own scene through Earth3D.overlay, so terrain, buildings and the camera
+       (drag, wheel, and the egg camera's Chase / Cinematic / Orbit) all work. Flat mode is slaved to Leaflet, so the 2D drawing above is used there. */
+    const E3 = () => { const E = window.Earth3D; return E && E.overlay && E.overlay.ready && E.overlay.ready() && E.mode && E.mode() !== 'off' && window.THREE ? E : null; };   // free AND flat 3D
+    const G3 = { group: null, ov: null, planes: new Map(), trails: new Map(), bul: null, prt: null, tmp: null, attached: false, gc: new Map(), gt: 0 };
+    const cv3 = a => [a.x, a.z, -a.y];                                            // sim axes -> three.js world axes (a proper rotation)
+    const llOfSim = (x, y) => { const lat = S.ll.lat + y * S.gs / 111320; return [lat, S.ll.lng + x * S.gs / (111320 * Math.cos(S.ll.lat * Math.PI / 180))]; };
+    function init3() {
+        if (G3.group) return; const T = window.THREE;
+        G3.group = new T.Group(); G3.tmp = { now: 0, m: new T.Matrix4(), v: new T.Vector3(), s: new T.Vector3(), a: new T.Vector3(), b: new T.Vector3(), c: new T.Vector3() };
+        const mk = (n, mat, Cls) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3), 3)); const o = new Cls(g, mat); o.frustumCulled = false; g.setDrawRange(0, 0); G3.group.add(o); return o; };
+        G3.bul = mk(1200, new T.LineBasicMaterial({ color: 0xffd070, transparent: true, opacity: .95 }), T.LineSegments);
+        G3.sm = SM.softLayer(T, T.NormalBlending, 1000); G3.gl = SM.softLayer(T, T.AdditiveBlending, 1000); G3.group.add(G3.sm.o); G3.group.add(G3.gl.o);   // round soft sprites: smoke (normal) and fire, sparks (additive)
+        G3.ov = { group: G3.group, update: update3 };
+    }
+    function attach3(E) { init3(); if (!G3.attached) { E.overlay.add(G3.ov); G3.attached = true; } }
+    function clear3() {
+        for (const [, m] of G3.planes) G3.group.remove(m); G3.planes.clear();
+        for (const [, l] of G3.trails) { G3.group.remove(l); l.geometry.dispose(); } G3.trails.clear();
+    }
+    function detach3() { if (!G3.attached) return; try { const o = window.Earth3D && window.Earth3D.overlay; if (o && o.remove) o.remove(G3.ov); } catch (e) {} clear3(); G3.attached = false; }
+    function update3() {
+        const E = E3(); if (!E || !S.running || !sim) return; const o = E.overlay, T = window.THREE, t = G3.tmp, D = sim.D, v = o.view(), cam = v.camera; t.now = performance.now();
+        cam.updateMatrixWorld(); const th = Math.tan(v.FOV * Math.PI / 360), live = new Set(), burning = [];
+        // exact position for the planes; trails, tracers and smoke (about 1,500 points a frame) use a local linear lat/lng -> world map and ground heights cached per ~50 m cell (each llToWorld samples the terrain)
+        const b0 = o.llToWorld(S.ll.lat, S.ll.lng), b1 = o.llToWorld(S.ll.lat + .01, S.ll.lng + .01), kx = (b1.x - b0.x) / .01, kz = (b1.z - b0.z) / .01, sc0 = o.scaleAt(S.ll.lat);
+        if (G3.gc.size > 4000 || t.now - G3.gt > 4000) { G3.gc.clear(); G3.gt = t.now; }
+        const pos = (x, y, z, lift, coarse) => {
+            const a = llOfSim(x, y); let wx, wy, wz, sc;
+            if (coarse) { const key = Math.round(a[0] * 2000) * 100003 + Math.round(a[1] * 2000); let g = G3.gc.get(key); if (g === undefined) { g = o.llToWorld(a[0], a[1]).y; G3.gc.set(key, g); } wx = b0.x + (a[1] - S.ll.lng) * kx; wz = b0.z + (a[0] - S.ll.lat) * kz; wy = g; sc = sc0; }
+            else { const w = o.llToWorld(a[0], a[1]); wx = w.x; wy = w.y; wz = w.z; sc = o.scaleAt(a[0]); }
+            return { x: wx, y: wy + SM.altV(Math.max(0, z) * S.gs) * sc + (lift || 0) * sc, z: wz, sc, lat: a[0], lng: a[1] };
+        };
+        for (const p of D.planes) {
+            if (p.state === 'dead') continue; live.add(p.id);
+            let m = G3.planes.get(p.id); if (!m) { m = SM.toThree(T, p.mk || p.team); m.matrixAutoUpdate = false; G3.group.add(m); G3.planes.set(p.id, m); }
+            const B = attitudeOf(p, true), q = pos(p.x, p.y, p.z, 3), L = SK_SPRITE_M * S.gs * P.size * (p.sz || 1) * q.sc, f = cv3({ x: B.f[0], y: B.f[1], z: B.f[2] }), l = cv3({ x: B.l[0], y: B.l[1], z: B.l[2] }), u = cv3({ x: B.u[0], y: B.u[1], z: B.u[2] });
+            t.m.makeBasis(t.a.set(f[0], f[1], f[2]), t.b.set(l[0], l[1], l[2]), t.c.set(u[0], u[1], u[2])); t.m.scale(t.s.set(L, L, L)); t.m.setPosition(q.x, q.y, q.z);
+            m.matrix.copy(t.m); m.matrixWorldNeedsUpdate = true;
+            for (const b of m.userData.props) b.rotation.x = D.t * 37 + p.id;
+            if (m.userData.setDead) m.userData.setDead(p.state === 'dying'); if (p.state === 'dying') burning.push([q, L]);
+            // screen position for hover, the egg camera and its selection ring
+            t.v.set(q.x, q.y, q.z).applyMatrix4(cam.matrixWorldInverse);
+            if (t.v.z < -1) { const d = -t.v.z, nx = t.v.x / d / (th * cam.aspect), ny = t.v.y / d / th; p.sx = (nx + 1) / 2 * v.viewW; p.sy = (1 - ny) / 2 * v.viewH; p.sR = Math.max(10, L / d / (2 * th) * v.viewH * .6); p.vis = Math.abs(nx) <= 1 && Math.abs(ny) <= 1; }
+            else { p.sx = p.sy = -9999; p.sR = 10; p.vis = false; }
+            p.ll3 = [q.lat, q.lng];
+            let tl = G3.trails.get(p.id);                                         // contrail
+            if (!tl) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(72 * 3), 3)); tl = new T.Line(g, new T.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .35 })); tl.frustumCulled = false; G3.group.add(tl); G3.trails.set(p.id, tl); }
+            const a = tl.geometry.attributes.position.array, n = Math.min(p.trail.length, 70);
+            for (let i = 0; i < n; i++) { const r = p.trail[p.trail.length - n + i], w = pos(r.x, r.y, r.z, 3, true); a[i * 3] = w.x; a[i * 3 + 1] = w.y; a[i * 3 + 2] = w.z; }
+            tl.geometry.setDrawRange(0, n); tl.geometry.attributes.position.needsUpdate = true;
+        }
+        for (const [id, m] of G3.planes) if (!live.has(id)) { G3.group.remove(m); G3.planes.delete(id); const tl = G3.trails.get(id); if (tl) { G3.group.remove(tl); tl.geometry.dispose(); G3.trails.delete(id); } }
+        let n = 0; const ba = G3.bul.geometry.attributes.position.array;            // tracers
+        for (const b of D.bullets) { if (n >= 599) break; const sp = Math.hypot(b.vx, b.vy, b.vz || 0) || 1, k = Math.min(60, .05 * sp) , e = pos(b.x, b.y, b.z || 0, 3, true), s0 = pos(b.x - b.vx / sp * k, b.y - b.vy / sp * k, (b.z || 0) - (b.vz || 0) / sp * k, 3, true); ba.set([s0.x, s0.y, s0.z, e.x, e.y, e.z], n * 6); n++; }
+        G3.bul.geometry.setDrawRange(0, n * 2); G3.bul.geometry.attributes.position.needsUpdate = true;
+        const uK = v.viewH * (window.devicePixelRatio || 1) / (2 * th), sm = G3.sm, gl = G3.gl; sm.begin(uK); gl.begin(uK);   // smoke, fire, sparks
+        for (const q of D.parts) {
+            const u = q.t / q.max, w = pos(q.x, q.y, q.z || 0, 3, true), rad = ((q.r0 != null ? q.r0 : 6) + ((q.r1 != null ? q.r1 : 14) - (q.r0 != null ? q.r0 : 6)) * u) * S.gs * sc0;
+            if (q.type === 'smoke') { const d = q.dark ? .1 : .78; sm.add(w, d, d, d, (1 - u) * (q.a == null ? 1 : q.a) * .6, Math.max(rad, 8 * sc0 * S.gs) * 2.4); }
+            else if (q.type === 'fire') gl.add(w, 1, .6 - .4 * u, .1, (1 - u) * .9, Math.max(rad, 6 * sc0 * S.gs) * 2.2);
+            else gl.add(w, 1, .9, .55, 1 - u, 2.4 * sc0 * S.gs);
+        }
+        for (const [q, L] of burning) {                       // a shot-down aircraft is black and trails flames, as in 2D
+            const fl = .75 + .25 * Math.sin(t.now * .03 + q.x);
+            gl.add({ x: q.x, y: q.y, z: q.z }, 1, .55, .12, .9 * fl, L * .5); gl.add({ x: q.x, y: q.y, z: q.z }, 1, .85, .35, .7, L * .22);
+            sm.add({ x: q.x, y: q.y + L * .1, z: q.z }, .06, .06, .06, .7, L * .8);
+        }
+        sm.end(); gl.end();
+    }
     function frame(ts) {
         if (!S.running) return;
         const real = Math.min(.05, (ts - S.last) / 1000); S.last = ts;
@@ -1058,7 +968,9 @@
             for (let i = 0; i < n; i++) sim.step(dt / n);
             S.engT -= real; if (S.engT <= 0) { S.engT = .08; sndEngineUpdate(); }
         }
-        draw(makeView(ts));
+        const e3 = E3();
+        if (e3) { attach3(e3); cv.style.display = 'none'; e3.overlay.invalidate(); }
+        else { if (G3.attached) detach3(); cv.style.display = ''; draw(makeView(ts)); }
         updateHover();
         S.hudT -= real; if (S.hudT <= 0) { S.hudT = .25; updateHud(); }
         S.listT -= real; if (S.listT <= 0) { S.listT = .25; updateList(false); }
@@ -1073,8 +985,8 @@
         const D = sim.D, R = visibleRect(), a = D.planes.filter(p => p.team === 'raf' && p.state === 'alive').length, b = D.planes.filter(p => p.team === 'lw' && p.state === 'alive').length;
         hudEl.style.left = (R.x0 + 10) + 'px'; hudEl.style.top = (R.y0 + 10) + 'px'; hudEl.style.display = 'block';
         hudEl.textContent = '';
-        const t = document.createElement('b'); t.textContent = 'Dogfight' + (D.over ? ' \u2014 ' + D.endMsg : ''); hudEl.appendChild(t);
-        [['raf', 'RAF Spitfires', a, D.score.raf], ['lw', 'Luftwaffe Bf 109', b, D.score.lw]].forEach(([cls, nm, alive, kills]) => {
+        const t = document.createElement('b'); t.textContent = (D.scn ? D.scn.name : 'Dogfight') + (D.over ? ' \u2014 ' + D.endMsg : ''); hudEl.appendChild(t);
+        [['raf', D.scn ? D.fleet.raf.label : 'RAF Spitfires', a, D.score.raf], ['lw', D.scn ? D.fleet.lw.label : 'Luftwaffe Bf 109', b, D.score.lw]].forEach(([cls, nm, alive, kills]) => {
             const r = document.createElement('div'); r.className = 'row ' + cls; const l = document.createElement('span'); l.textContent = nm + ': ' + alive + ' flying'; const k = document.createElement('span'); k.textContent = kills + ' kills';
             r.appendChild(l); r.appendChild(k); hudEl.appendChild(r);
         });
@@ -1106,6 +1018,8 @@
                 <div class="toggle-row" data-pref="altitude" role="switch" tabindex="0"><div class="tr-grow">Altitude numbers</div><div class="toggle-switch"></div></div>
                 <div class="toggle-row" data-pref="names" role="switch" tabindex="0"><div class="tr-grow">Callsigns, speed and hover names</div><div class="toggle-switch"></div></div>
                 <div class="toggle-row" data-pref="hud" role="switch" tabindex="0"><div class="tr-grow">Scoreboard</div><div class="toggle-switch"></div></div>
+                <div class="editor-section-label" style="margin-top:14px">Engagement</div>
+                <div class="editor-field"><label for="sky-eng">Which fight</label><select id="sky-eng" class="editor-input"></select><small id="sky-eng-info" style="display:block;margin-top:6px;opacity:.8;line-height:1.35"></small></div>
                 <div class="editor-section-label" style="margin-top:14px">Behaviour</div>
                 <div class="toggle-row" data-pref="auto" role="switch" tabindex="0"><div class="tr-grow">Auto trigger<small>Zoom out below the dinosaurs\u2019 level and leave the app idle</small></div><div class="toggle-switch"></div></div>
                 <div class="toggle-row" data-pref="sound" role="switch" tabindex="0"><div class="tr-grow">Sound<small>Silent until you hover over a plane</small></div><div class="toggle-switch"></div></div>
@@ -1145,6 +1059,8 @@
     window.SkyDogfight = {
         version: 1, toggle: hotkeyToggle, open: openPanel, close: closePanel, isOpen: panelOpen,
         start: () => startScene(true), stop: () => endScene('Dogfight stopped'), die: dieScene, isDying: () => !!(S.running && sim && sim.D && sim.D.aborted), isRunning: () => S.running, overlays: () => overlaysOn,
+        // objects the egg camera (egg-focus/egg-focus.js) can select and track: screen px as drawn in the last frame; hdg = compass degrees (sim y is north)
+        focusObjects: () => (S.running && sim && sim.D) ? sim.D.planes.filter(p => p.state === 'alive' && p.sx != null).map(p => ({ ref: p, alt: SM.altV(Math.max(0, p.z || 0) * S.gs) + 3, len3: SK_SPRITE_M * S.gs * P.size * (p.sz || 1), label: p.name || 'Aircraft', sub: sideLabel(p) + ' \u00b7 ' + Math.round(Math.max(0, p.z || 0)) + ' m', sx: p.sx, sy: p.sy, r: p.sR || 14, vis: !!p.vis, hdg: 90 - p.h * 180 / Math.PI, lat: p.ll3 ? p.ll3[0] : undefined, lng: p.ll3 ? p.ll3[1] : undefined, zlim: [0, trigZoom()] })) : [],
         debug: { sim: () => sim, state: () => S, prefs: P, rect: visibleRect, tick: () => tick(), setLastActivity: (t) => { lastActivity = t; }, setLastEnd: (t) => { lastEnd = t; } }
     };
     $('sky-panel-close').addEventListener('click', closePanel);
@@ -1175,6 +1091,16 @@
         row.addEventListener('click', f);
         row.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); f(); } });
     });
+    { // engagement picker: random, one from history, or the classic Spitfires v Bf 109s
+        const sel = $('sky-eng'), info = $('sky-eng-info');
+        const opt = (v, t, g) => { const o = document.createElement('option'); o.value = v; o.textContent = t; (g || sel).appendChild(o); };
+        opt('random', 'Random historical engagement'); opt('classic', 'Classic: 5 Spitfires v 5 Bf 109s');
+        let grp = null, og = null; SM.HIST.forEach(h => { if (h.g !== grp) { grp = h.g; og = document.createElement('optgroup'); og.label = grp; sel.appendChild(og); } opt(h.key, h.name + ' (' + h.date + ')', og); });
+        if (![...sel.options].some(o => o.value === P.engage)) P.engage = 'random';
+        sel.value = P.engage;
+        const fill = () => { const h = SM.HIST_BY[P.engage]; const full = l => l.map(([t, n]) => n + ' \u00d7 ' + SM.AC[t].name).join(', '); info.textContent = h ? h.desc + ' ' + h.raf.name + ': ' + full(h.raf.list) + '. ' + h.lw.name + ': ' + full(h.lw.list) + '. What happened: ' + h.out : P.engage === 'classic' ? 'The original fight: five Spitfires against five Bf 109s.' : 'A different real engagement each time (1940 to 1945, Europe and the Pacific), with the aircraft actually flown.'; };
+        sel.addEventListener('change', () => { P.engage = sel.value; store.set('engage', P.engage); fill(); }); fill();
+    }
     const zEl = $('sky-zoom'), zlEl = $('sky-zoomlo'), iEl = $('sky-idle'), szEl = $('sky-size'), spEl = $('sky-speed');
     function syncSliderText() {
         $('sky-zoom-val').textContent = trigZoom().toFixed(1) + (trigZoom() < P.zoom ? ' (below dinos)' : '');
@@ -1233,7 +1159,7 @@
                 r = document.createElement('button'); r.className = 'sky-row'; r.type = 'button';
                 r.innerHTML = '<span class="mini"></span><span class="meta"><b></b><small></small></span><span class="role"></span><span class="where"></span>';
                 r.querySelector('.mini').textContent = '\u2708'; r.querySelector('b').textContent = p.name;
-                const ro = r.querySelector('.role'); ro.textContent = p.team === 'raf' ? 'RAF' : 'Luftwaffe'; ro.className = 'role ' + p.team;
+                const ro = r.querySelector('.role'); ro.textContent = sideLabel(p); ro.className = 'role ' + p.team;
                 r.addEventListener('click', () => { p.noticed = true; sndUnlock(); sndHover(p); r.blur(); });
                 r.addEventListener('mouseenter', () => { hl = p; }); r.addEventListener('mouseleave', () => { if (hl === p) hl = null; });
                 list.appendChild(r); rows.set(p.id, r);
@@ -1251,13 +1177,14 @@
     ['pointermove', 'pointerdown', 'mousedown', 'keydown', 'wheel', 'touchstart'].forEach(ev => window.addEventListener(ev, touch, { capture: true, passive: true }));
     map.on('movestart zoomstart', touch);
     blockCtx = () => {
-        const now = performance.now(), r = visibleRect();
-        return { auto: P.auto, running: S.running, hidden: document.hidden, anim: !!zAnim, dinoRunning: dinoRunning(), zoom: map.getZoom(), trigZoom: trigZoom(), floorZoom: floorZoom(),
+        const now = performance.now(), e3 = E3(); let r = visibleRect(), zoom = map.getZoom(), anim = !!zAnim;
+        if (e3) { const ov = e3.overlay.view(), rg = window.Earth3D.cam.get().range; r = { x0: 0, y0: 0, x1: ov.viewW, y1: ov.viewH }; anim = false; zoom = rg < 400 ? 99 : rg > 60000 ? 0 : (floorZoom() + trigZoom()) / 2; }   // 3D: any camera range from 400 m to 60 km
+        return { auto: P.auto, running: S.running, hidden: document.hidden, anim, dinoRunning: dinoRunning(), zoom, trigZoom: trigZoom(), floorZoom: floorZoom(),
             w: r.x1 - r.x0, h: r.y1 - r.y0, idleMs: now - lastActivity, idleNeedMs: P.idle * 1000, sinceEndMs: now - lastEnd };
     };
     function tick() {
         const why = skyBlockReason(blockCtx());
-        if (why === null && !eggKilled()) startScene(false);
+        if (why === null && !eggKilled() && !(window.TasRaidEgg && TasRaidEgg.claims && TasRaidEgg.claims())) startScene(false);   // over a city the raids go first
         updateStatus(performance.now(), false);
     }
     setInterval(tick, 500);
