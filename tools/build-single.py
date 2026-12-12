@@ -9,7 +9,7 @@
 import argparse, os, re, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGINS = ['dino-egg/dino-sprites.js', 'dino-egg/dino-egg.js', 'dino-egg/dino-ae-ui.js', 'car-egg/car-sprites.js', 'car-egg/car-egg.js', 'water-data/water-data.js',
-           'sky-egg/sky-models.js', 'sky-egg/sky-egg.js', 'tas-raid-egg/tas-raid-egg.js', 'egg-focus/egg-focus.js', 'earth3d/earth3d.js', 'detail-inset/detail-inset.js', 'sea-creatures-egg/sea-creatures-egg.js']       # order matters (sprites before the egg that uses them)
+           'sky-egg/sky-models.js', 'sky-egg/sky-egg.js', 'tas-raid-egg/tas-raid-egg.js', 'egg-focus/egg-focus.js', 'edge-fall/edge-fall.js', 'earth3d/earth3d.js', 'detail-inset/detail-inset.js', 'sea-creatures-egg/sea-creatures-egg.js']       # order matters (sprites before the egg that uses them)
 ap = argparse.ArgumentParser(); ap.add_argument('--out', default=os.path.join(ROOT, 'andrews-earth-single.html')); ap.add_argument('--stamp'); a = ap.parse_args()
 def rd(p): return open(os.path.join(ROOT, p), encoding='utf-8').read()
 s = rd('index.html')

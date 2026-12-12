@@ -1081,7 +1081,7 @@ window.addEventListener('keydown', e => {
 }, true);
 
 window.TrackDayEgg = {
-    version: 1, toggle, open, close, isOpen, onOsmFile, onOsmWays, stop: stopRace, die: stopRace, isDying: () => false, isRunning: () => !!act || activating,
+    version: 1, rev: 3, toggle, open, close, isOpen, onOsmFile, onOsmWays, stop: stopRace, die: stopRace, isDying: () => false, isRunning: () => !!act || activating,
     // objects the egg camera (egg-focus/egg-focus.js) can select and track: screen px for the current view (2D map or Earth3D), plus lat / lng for the camera
     focusObjects: () => {
         if (!act || !cur || !cars.length) return [];

@@ -23,7 +23,7 @@ const angDiff = (a, b) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d 
 /* ---------- preferences ---------- */
 const PREF_KEY = 'ae.e3d.prefs';
 const P = Object.assign({ exag: 1, places: true, imagery: 'map', shade: 0.55, detail: 380, haze: true, buildings: true, bRange: 3000, bScale: 1 }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
-const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(P)); } catch (e) {} };
+const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(P)); } catch (e) { console.debug(e); } };
 
 /* ---------- three.js loader ---------- */
 let THREE = null, threePromise = null;
@@ -522,8 +522,8 @@ function zoomAtNdc(f, nx, ny) {
 let eggPoke = 0;
 function pokeEggs() {       // keep the idle-triggered Easter eggs from starting while the person is flying around
     const now = performance.now(); if (now - eggPoke < 700) return; eggPoke = now;
-    try { if (window.DinoEgg && DinoEgg.touch) DinoEgg.touch(); } catch (e) {}
-    try { map.fire('movestart'); } catch (e) {}
+    try { if (window.DinoEgg && DinoEgg.touch) DinoEgg.touch(); } catch (e) { console.debug(e); }
+    try { map.fire('movestart'); } catch (e) { console.debug(e); }
 }
 const ptrs = new Map(); let drag = null, gesture = null, hudT = 0;
 function bindInput() {
@@ -610,6 +610,16 @@ function projLL(lat, lng) {                       // lat/lng -> pixel in the 3D 
     tmpV.set(wx(lng2mx(lng)), groundLL(lat, lng) * W.ex, wz(lat2my(lat))).project(camera); if (!(tmpV.z < 1 && tmpV.z > -1)) return null;
     return [(tmpV.x * .5 + .5) * viewW, (-tmpV.y * .5 + .5) * viewH];
 }
+/* 1.25.9: is the ground point at lat/lng in line of sight from the camera, or is terrain in the way? (Select ignores hidden items) */
+function visibleLL(lat, lng) {
+    const px = wx(lng2mx(lng)), pz = wz(lat2my(lat)), py = groundLL(lat, lng) * W.ex + 2, c = camera.position, N = 24;
+    for (let i = 1; i < N; i++) {
+        const t = i / N, x = c.x + (px - c.x) * t, y = c.y + (py - c.y) * t, z = c.z + (pz - c.z) * t;
+        const mx = x / W.k + W.ox, my = W.oy - z / W.k; if (y < groundLL(my2lat(my), mx2lng(mx)) * W.ex - 1) return false;
+    }
+    return true;
+}
+const projVisible = (lat, lng) => visibleLL(lat, lng) ? projLL(lat, lng) : null;
 /* 1.25.5: the Select tool in 3D: drag a loop on the screen, whatever has a point inside it is selected */
 function lassoDrag(e) {
     e.preventDefault(); e.stopPropagation(); const cb = catcher.getBoundingClientRect(), mb = mapAreaEl.getBoundingClientRect();
@@ -617,8 +627,10 @@ function lassoDrag(e) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.style.cssText = 'position:absolute;z-index:6;pointer-events:none;left:' + (cb.left - mb.left) + 'px;top:' + (cb.top - mb.top) + 'px;width:' + cb.width + 'px;height:' + cb.height + 'px';
     const pg = document.createElementNS('http://www.w3.org/2000/svg', 'polygon'); pg.setAttribute('fill', 'rgba(101,163,13,.12)'); pg.setAttribute('stroke', '#65a30d'); pg.setAttribute('stroke-width', '2'); pg.setAttribute('stroke-dasharray', '5 5'); svg.appendChild(pg); mapAreaEl.appendChild(svg);
     const mv = ev => { const p = rel(ev), l = pts[pts.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) < 3) return; pts.push(p); pg.setAttribute('points', pts.map(q => q.join(',')).join(' ')); };
-    const done = ev => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', done); window.removeEventListener('pointercancel', done); svg.remove();
-        if (!lassoOn()) return; try { AEH.lassoDone(pts, add, projLL); } catch (x) { console.warn('earth3d: select', x); } };
+    const done = ev => { window.removeEventListener('keydown', esc, true); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', done); window.removeEventListener('pointercancel', done); svg.remove();
+        if (!lassoOn() || ev.key === 'Escape') return; try { AEH.lassoDone(pts, add, projVisible); } catch (x) { console.warn('earth3d: select', x); } };
+    const esc = ev => { if (ev.key === 'Escape') done(ev); };
+    window.addEventListener('keydown', esc, true);
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', done); window.addEventListener('pointercancel', done);
 }
 const detailOn = () => { try { return !!(window.AEDetailTool && AEDetailTool.on()); } catch (e) { return false; } };
@@ -660,12 +672,12 @@ function detailDrag(e) {
 }
 function draftTick() {
     if (!THREE || !scene) return; const tool = drawTool(); let pts = [];
-    try { pts = (tool && mode === 'free' && AEH.drawingPoints) ? AEH.drawingPoints() : []; } catch (e) {}
+    try { pts = (tool && mode === 'free' && AEH.drawingPoints) ? AEH.drawingPoints() : []; } catch (e) { console.debug(e); }
     if (draftOverride) pts = draftOverride; else if (pts.length && ghost && ghost.visible) pts = pts.concat([[my2lat(m2wz(ghost.position.z)), mx2lng(m2wx(ghost.position.x))]]);
     if (!draftOverride && pts.length > 2 && /poly|area/i.test(tool || '')) pts = pts.concat([pts[0]]);
     if (!draft) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 4000), 3)); g.setDrawRange(0, 0);
         draft = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffd400, depthTest: false, transparent: true })); draft.renderOrder = 21; draft.frustumCulled = false; scene.add(draft); }
-    { let col = '#4d7c0f'; if (draftOverride) col = '#c92525'; else try { if (AEH.drawingColor) col = AEH.drawingColor() || col; } catch (e) {} if (draft.userData.col !== col) { draft.userData.col = col; draft.material.color.set(col); } }   // 1.25.5: the line's own colour, as the 2D preview
+    { let col = '#4d7c0f'; if (draftOverride) col = '#c92525'; else try { if (AEH.drawingColor) col = AEH.drawingColor() || col; } catch (e) { console.debug(e); } if (draft.userData.col !== col) { draft.userData.col = col; draft.material.color.set(col); } }   // 1.25.5: the line's own colour, as the 2D preview
     const A = draft.geometry.attributes.position.array; let n = 0;
     const put = (la, ln) => { if (n >= 4000) return; const y = groundLL(la, ln) * W.ex; A[n * 3] = (lng2mx(ln) - W.ox) * W.k; A[n * 3 + 1] = (y === y ? y : 0) + .3; A[n * 3 + 2] = -(lat2my(la) - W.oy) * W.k; n++; };
     for (let i = 0; i < pts.length; i++) { if (!i) { put(pts[0][0], pts[0][1]); continue; } const a = pts[i - 1], b = pts[i], k = 24; for (let j = 1; j <= k; j++) put(a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k); }
@@ -692,7 +704,7 @@ function placeAt(cx, cy) {
     const cb = catcher.getBoundingClientRect();
     for (const p of pinList) {
         if (!p.shown) continue; let d = Math.hypot((p.sx || 0) - cx, (p.sy || 0) - cy);
-        try { const r = pinRect(p.el); if (r.width && r.height) { const px = cx + cb.left, py = cy + cb.top; if (px >= r.left - 3 && px <= r.right + 3 && py >= r.top - 3 && py <= r.bottom + 3) d = Math.min(d, 1 + Math.hypot(px - (r.left + r.right) / 2, py - (r.top + r.bottom) / 2) * .01); } } catch (e) {}   // anywhere on the drawn marker (icon and label)
+        try { const r = pinRect(p.el); if (r.width && r.height) { const px = cx + cb.left, py = cy + cb.top; if (px >= r.left - 3 && px <= r.right + 3 && py >= r.top - 3 && py <= r.bottom + 3) d = Math.min(d, 1 + Math.hypot(px - (r.left + r.right) / 2, py - (r.top + r.bottom) / 2) * .01); } } catch (e) { console.debug(e); }   // anywhere on the drawn marker (icon and label)
         if (d < bd) { bd = d; best = p.id; }
     }
     if (best == null) {
@@ -762,12 +774,12 @@ function setBearing(deg) {
     const wasRot = isRot(); bearing = ((deg + 180) % 360 + 360) % 360 - 180; if (Math.abs(bearing) < 0.01) bearing = 0;
     const nowRot = isRot();
     if (nowRot !== wasRot) {
-        if (nowRot) { try { map.eachLayer(l => { if (l._icon) aeOrigin(l._icon); if (l._tooltip && l._tooltip._container) aeOrigin(l._tooltip._container); }); } catch (e) {} measureRot(); savedDragging = map.dragging.enabled(); map.dragging.disable(); attrEl.textContent = (document.querySelector('#map .leaflet-control-attribution') || {}).textContent || ''; }
+        if (nowRot) { try { map.eachLayer(l => { if (l._icon) aeOrigin(l._icon); if (l._tooltip && l._tooltip._container) aeOrigin(l._tooltip._container); }); } catch (e) { console.debug(e); } measureRot(); savedDragging = map.dragging.enabled(); map.dragging.disable(); attrEl.textContent = (document.querySelector('#map .leaflet-control-attribution') || {}).textContent || ''; }
         mapAreaEl.classList.toggle('e3d-rot', nowRot);
         if (!nowRot && savedDragging) map.dragging.enable();
-        try { map.invalidateSize({ animate: false }); } catch (e) {}
+        try { map.invalidateSize({ animate: false }); } catch (e) { console.debug(e); }
     }
-    mapAreaEl.style.setProperty('--rot', bearing + 'deg'); updateCompass(); try { map.fire('move'); } catch (e) {}
+    mapAreaEl.style.setProperty('--rot', bearing + 'deg'); updateCompass(); try { map.fire('move'); } catch (e) { console.debug(e); }
 }
 function animateBearing(to, ms, cb) {
     cancelAnimationFrame(rotAnim); const from = bearing, d = ((to - from + 540) % 360) - 180, t0 = performance.now();
@@ -793,8 +805,8 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerup', e => { if (panDrag && e.pointerId === panDrag.id) { if (panDrag.moved) { panSwallow = true; setTimeout(() => { panSwallow = false; }, 60); } panDrag = null; } });
 mapAreaEl.addEventListener('click', e => { if (panSwallow) { e.stopPropagation(); e.preventDefault(); panSwallow = false; } }, true);
-new ResizeObserver(() => { if (isRot()) { measureRot(); try { map.invalidateSize({ animate: false }); } catch (e) {} } }).observe(mapAreaEl);
-new MutationObserver(() => { if (isRot()) { measureRot(); try { map.invalidateSize({ animate: false }); } catch (e) {} } }).observe(mapAreaEl, { attributes: true, attributeFilter: ['class'] });
+new ResizeObserver(() => { if (isRot()) { measureRot(); try { map.invalidateSize({ animate: false }); } catch (e) { console.debug(e); } } }).observe(mapAreaEl);
+new MutationObserver(() => { if (isRot()) { measureRot(); try { map.invalidateSize({ animate: false }); } catch (e) { console.debug(e); } } }).observe(mapAreaEl, { attributes: true, attributeFilter: ['class'] });
 
 /* ---------- controls wiring ---------- */
 function freeOrWarn() { if (mode === 'free') return true; if (mode === 'flat') { setFree(); return true; } return false; }
@@ -802,8 +814,8 @@ function freeOrWarn() { if (mode === 'free') return true; if (mode === 'flat') {
    The pasted code is the skill's own; only the camera maths (camMap, setDist, north, applyIn) is written for this engine's camera. */
 function makeControls() {
 const $ = s => cluster.querySelector(s.replace(/#(cmp|pad|vtog)\b/g, '#e3d-$1'));
-let PF = {}; try { PF = JSON.parse(localStorage.getItem('ae.e3d.ctl') || '{}') || {}; } catch (e) {}
-const savePF = () => { try { localStorage.setItem('ae.e3d.ctl', JSON.stringify(PF)); } catch (e) {} };
+let PF = {}; try { PF = JSON.parse(localStorage.getItem('ae.e3d.ctl') || '{}') || {}; } catch (e) { console.debug(e); }
+const savePF = () => { try { localStorage.setItem('ae.e3d.ctl', JSON.stringify(PF)); } catch (e) { console.debug(e); } };
 let mode2D = true, lm = null;
 lm = {   // the 2D map as the skill's compass and zoom column see it: bearing = how far the map is turned clockwise
     getBearing: () => ((bearing % 360) + 360) % 360, setBearing: d => { if (mode !== 'off') return; cancelAnimationFrame(rotAnim); setBearing(d); },
@@ -1035,7 +1047,7 @@ function leave(immediate) {
     const finish = () => {
         if (mode === 'free') camToLeaflet(); else if (mode === 'flat') zoomAnim(true);
         leafletHandlers(true); mode = 'off'; pending = null; setClasses(); if (root) root.style.translate = ''; renderPanelSoon(); updateCompass();
-        try { map.invalidateSize(); } catch (e) {}
+        try { map.invalidateSize(); } catch (e) { console.debug(e); }
     };
     if (immediate || mode === 'flat') { finish(); return; }
     goal.pitch = 0.0005; goal.heading = cam.heading + angDiff(cam.heading, 0); pending = { ok: () => Math.abs(cam.pitch - 0.0005) < 0.012 && Math.abs(angDiff(cam.heading, 0)) < 0.012, done: finish, t0: performance.now() };
@@ -1063,23 +1075,23 @@ map.on('movestart', () => {});
 const eggsBlocked = () => mode !== 'off' || isRot();
 const skyOk = () => mode !== 'off' && !isRot();                                    // 1.22.1: the Dogfight draws its own 3D planes in the free camera, so it is not switched off there
 function eggActive() {
-    try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) return true; } catch (e) {}
-    try { if (window.SkyDogfight && SkyDogfight.isRunning()) return true; } catch (e) {}
-    try { if (window.CarEgg && CarEgg.debug && typeof CarEgg.debug.scene === 'function' && CarEgg.debug.scene()) return true; } catch (e) {}
+    try { if (window.DinoEgg && typeof DinoEgg.scenes === 'function' && DinoEgg.scenes().length) return true; } catch (e) { console.debug(e); }
+    try { if (window.SkyDogfight && SkyDogfight.isRunning()) return true; } catch (e) { console.debug(e); }
+    try { if (window.CarEgg && CarEgg.debug && typeof CarEgg.debug.scene === 'function' && CarEgg.debug.scene()) return true; } catch (e) { console.debug(e); }
     return false;
 }
 function stopEggs(keepSky) {
     let any = false;
-    try { if (window.DinoEgg && DinoEgg.scenes && DinoEgg.scenes().length) { DinoEgg.clear(); any = true; } } catch (e) {}
-    try { if (!keepSky && !skyOk() && window.SkyDogfight && SkyDogfight.isRunning()) { SkyDogfight.stop(); any = true; } } catch (e) {}
-    try { if (window.CarEgg && CarEgg.debug && CarEgg.debug.scene && CarEgg.debug.scene()) { CarEgg.stop(); any = true; } } catch (e) {}
+    try { if (window.DinoEgg && DinoEgg.scenes && DinoEgg.scenes().length) { DinoEgg.clear(); any = true; } } catch (e) { console.debug(e); }
+    try { if (!keepSky && !skyOk() && window.SkyDogfight && SkyDogfight.isRunning()) { SkyDogfight.stop(); any = true; } } catch (e) { console.debug(e); }
+    try { if (window.CarEgg && CarEgg.debug && CarEgg.debug.scene && CarEgg.debug.scene()) { CarEgg.stop(); any = true; } } catch (e) { console.debug(e); }
     return any;
 }
 let eggToastT = 0;
 setInterval(() => {
     if (!eggsBlocked()) return;
-    try { if (window.DinoEgg && DinoEgg.touch) DinoEgg.touch(); } catch (e) {}                         // keep the idle triggers from firing
-    try { if (!skyOk()) SkyDogfight.debug.setLastActivity(Date.now()); } catch (e) {}
+    try { if (window.DinoEgg && DinoEgg.touch) DinoEgg.touch(); } catch (e) { console.debug(e); }                         // keep the idle triggers from firing
+    try { if (!skyOk()) SkyDogfight.debug.setLastActivity(Date.now()); } catch (e) { console.debug(e); }
     if (stopEggs()) { const t = performance.now(); if (t - eggToastT > 4000) { eggToastT = t; showToast(mode !== 'off' ? 'Easter eggs are off in 3D' : 'Easter eggs are off while the map is rotated', 'fa-dragon'); } }
 }, 200);
 
@@ -1092,7 +1104,7 @@ function checkTerrain(force) {
 let slowT = 0;
 let ghostT = 0;
 function frame(t) {
-    if (t - ghostT > 150) { ghostT = t; try { ghostTick(); } catch (e) {} try { draftTick(); } catch (e) {} }
+    if (t - ghostT > 150) { ghostT = t; try { ghostTick(); } catch (e) { console.debug(e); } try { draftTick(); } catch (e) { console.debug(e); } }
     rafId = 0; if (mode === 'off') return;
     rafId = requestAnimationFrame(frame);
     const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t; frameNo++;
@@ -1260,7 +1272,7 @@ function osmParserFactory() {
                 if (value) { const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb; res = firstGroup(buf); if (res !== null) break; }
                 if (done) break;
             }
-        } finally { try { await rd.cancel(); } catch (e) {} }
+        } finally { try { await rd.cancel(); } catch (e) { console.debug(e); } }
         return res === null ? 0 : res;
     }
     async function* pipe(items, fn, depth) {       // fn(item) runs up to `depth` items ahead (the browser inflates in other threads meanwhile); results come back in order
@@ -1325,7 +1337,7 @@ function osmParserFactory() {
         const bWays = [], bRels = [], memberIds = new Set(), needArr = [], wayRefs = new Map(), infos = [], list = []; let sorted = false;
         for await (const bl of blobs(file)) {                                   // block list (headers only). The file header says whether the file is sorted nodes, then ways, then relations
             if (bl.type === 'OSMData') list.push(bl);
-            else { if (bl.type === 'OSMHeader') { try { const hb = await bytes(file, bl.start, bl.size); walk(hb, 0, hb.length, (f, wt, v, s, e) => { if (f === 5 && wt === 2 && U8.decode(hb.subarray(s, e)) === 'Sort.Type_then_ID') sorted = true; }); } catch (e) {} } done += bl.size; }
+            else { if (bl.type === 'OSMHeader') { try { const hb = await bytes(file, bl.start, bl.size); walk(hb, 0, hb.length, (f, wt, v, s, e) => { if (f === 5 && wt === 2 && U8.decode(hb.subarray(s, e)) === 'Sort.Type_then_ID') sorted = true; }); } catch (e) { console.debug(e); } } done += bl.size; }
         }
         let scanFrom = 0, relStart = list.length, twoPhase = false;                                                         // sorted file: the blocks before the node / way boundary hold only nodes, so pass 1 does not inflate them
         if (sorted && list.length > 2) {
@@ -1437,7 +1449,7 @@ function setOsmFromPacked(d, name) {
     let la0 = 90, la1 = -90, lo0 = 180, lo1 = -180;
     bs.forEach(b => { if (!b.pts) return; const i = osm.buildings.push(b) - 1, k = cellKey(b.pts[0], b.pts[1]); let a = osm.grid.get(k); if (!a) osm.grid.set(k, a = []); a.push(i); la0 = Math.min(la0, b.pts[0]); la1 = Math.max(la1, b.pts[0]); lo0 = Math.min(lo0, b.pts[1]); lo1 = Math.max(lo1, b.pts[1]); });
     osm.name = name; osm.count = osm.buildings.length; osm.bbox = osm.count ? { la0, la1, lo0, lo1 } : null; rebuildBuildingsSoon(); renderPanelSoon();
-    setTimeout(() => { try { window.dispatchEvent(new Event('ae:osm')); } catch (e) {} }, 0);      // the host's Get started list refreshes
+    setTimeout(() => { try { window.dispatchEvent(new Event('ae:osm')); } catch (e) { console.debug(e); } }, 0);      // the host's Get started list refreshes
 }
 async function loadOsmFiles(files) {
     const f = Array.from(files).find(x => /\.pbf$/i.test(x.name)); if (!f) { showToast('Choose an .osm.pbf file', 'fa-triangle-exclamation'); return; }
@@ -1449,7 +1461,7 @@ async function loadOsmFiles(files) {
         showToast(osm.count ? osm.count.toLocaleString() + ' buildings loaded from ' + f.name + ' in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s' : 'No buildings found in ' + f.name, 'fa-city', { duration: 4000 });
         if (osm.count && !P.buildings) { P.buildings = true; savePrefs(); }
         saveOsm(d, f.name).catch(() => {});
-        try { const TD = window.TrackDayEgg; if (TD) { if (d.ways && TD.onOsmWays) TD.onOsmWays(f.name, d.ways); else if (TD.onOsmFile) TD.onOsmFile(f); } } catch (e) {}      // EGG-HOOK: the race egg gets its race tracks from the same passes (an older egg file reads the file itself)
+        try { const TD = window.TrackDayEgg; if (TD) { if (d.ways && TD.onOsmWays) TD.onOsmWays(f.name, d.ways); else if (TD.onOsmFile) TD.onOsmFile(f); } } catch (e) { console.debug(e); }      // EGG-HOOK: the race egg gets its race tracks from the same passes (an older egg file reads the file itself)
     } catch (e) { console.error(e); busyEl.style.display = 'none'; showToast('Could not read ' + f.name + ': ' + (e && e.message || e), 'fa-triangle-exclamation', { error: true, detail: e }); }
 }
 function idb() { return new Promise((res, rej) => { const r = indexedDB.open('ae-earth3d', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
@@ -1463,7 +1475,7 @@ async function restoreOsm() {
         if (d) setOsmFromPacked(d, d.name);
     } catch (e) { /* nothing stored */ }
 }
-async function clearOsm() { setTimeout(() => { try { window.dispatchEvent(new Event('ae:osm')); } catch (e) {} }, 0); osm.buildings = []; osm.grid = new Map(); osm.count = 0; osm.name = ''; osm.bbox = null; rebuildBuildingsSoon(); renderPanelSoon(); try { const db = await idb(); db.transaction('kv', 'readwrite').objectStore('kv').delete('osm'); } catch (e) {} }
+async function clearOsm() { setTimeout(() => { try { window.dispatchEvent(new Event('ae:osm')); } catch (e) { console.debug(e); } }, 0); osm.buildings = []; osm.grid = new Map(); osm.count = 0; osm.name = ''; osm.bbox = null; rebuildBuildingsSoon(); renderPanelSoon(); try { const db = await idb(); db.transaction('kv', 'readwrite').objectStore('kv').delete('osm'); } catch (e) { console.debug(e); } }
 
 /* ---- rendering: one merged mesh per 0.01 degree cell, built only near the camera ---- */
 const chunks = new Map(); let bGen = 0, bFrame = 0;
@@ -1536,6 +1548,13 @@ function updateBuildings() {
    Placemarks and links' sites become pins with labels, paths and polygons become lines draped over the terrain (hidden behind hills).
    Data comes from AE_EGG_HOST.getPlaces(), the same visible items the 2D map draws. */
 let placeSig = '', placeGen = -1, pinList = [], lineList = [];
+/* 1.25.7: marker HTML comes from the 2D icon code; scripts, frames, on* handlers and javascript: links are removed in case a name or icon ever comes from an imported file */
+function cleanHTML(h) {
+    const t = document.createElement('template'); t.innerHTML = String(h);
+    t.content.querySelectorAll('script,iframe,object,embed,link,meta,style').forEach(n => n.remove());
+    t.content.querySelectorAll('*').forEach(n => [...n.attributes].forEach(a => { const v = a.value.trim().toLowerCase(); if (/^on/i.test(a.name) || ((a.name === 'href' || a.name === 'src' || a.name === 'xlink:href') && /^(javascript|vbscript):/.test(v))) n.removeAttribute(a.name); }));
+    return t.innerHTML;
+}
 const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LINE_VS = `#include <common>
 #include <logdepthbuf_pars_vertex>
@@ -1590,10 +1609,10 @@ function rebuildPlaces(list) {
         else if (it.lat != null && pins < 2500) {
             const el = document.createElement('div'); el.className = 'e3d-pin'; el.style.display = 'none';
             const ic = /^fa-[a-z0-9-]+$/.test(it.icon || '') ? '<i class="fas ' + it.icon + '"></i>' : '';
-            let mk = null; if (it.type === 'placemark' && AEH.markerHTML) { try { mk = AEH.markerHTML(it.icon, it.color, it.rr, it.rt); } catch (e) {} }     // 1.25.5: the same icon as the 2D map
+            let mk = null; if (it.type === 'placemark' && AEH.markerHTML) { try { mk = AEH.markerHTML(it.icon, it.color, it.rr, it.rt); } catch (e) { console.debug(e); } }     // 1.25.5: the same icon as the 2D map
             if (mk && mk.html) {
                 el.classList.add('e3d-ic');
-                el.innerHTML = '<div class="e3d-icon" style="left:' + (-mk.anchor[0]) + 'px;top:' + (-mk.anchor[1]) + 'px;width:' + mk.size[0] + 'px;height:' + mk.size[1] + 'px">' + mk.html + '</div>' + (it.lbl && it.name ? '<div class="e3d-lab" style="left:' + (mk.size[0] - mk.anchor[0] + 4) + 'px">' + escHtml(it.name) + '</div>' : '');
+                el.innerHTML = '<div class="e3d-icon" style="left:' + (-mk.anchor[0]) + 'px;top:' + (-mk.anchor[1]) + 'px;width:' + mk.size[0] + 'px;height:' + mk.size[1] + 'px">' + cleanHTML(mk.html) + '</div>' + (it.lbl && it.name ? '<div class="e3d-lab" style="left:' + (mk.size[0] - mk.anchor[0] + 4) + 'px">' + escHtml(it.name) + '</div>' : '');
             } else
             el.innerHTML = '<div class="e3d-dot" style="--c:' + escHtml(it.color || '#4d7c0f') + '">' + ic + '</div>' + (it.lbl && it.name ? '<div class="e3d-lab">' + escHtml(it.name) + '</div>' : '');
             pinsEl.appendChild(el); pinList.push({ el, id: it.id, kind: it.type, mx: lng2mx(it.lng), my: lat2my(it.lat), h: groundLL(it.lat, it.lng), shown: false, occ: false, hasLab: !!(it.lbl && it.name) }); pins++;
@@ -1604,7 +1623,7 @@ function rebuildPlaces(list) {
 function placesSig(list) { let s = list.length + ':'; for (const p of list) s += p.id + '|' + (p.name || '') + '|' + p.color + '|' + (p.rr || 0) + ',' + (p.rt || 0) + '|' + (p.lbl ? 1 : 0) + '|' + (p.icon || '') + '|' + (p.pts ? p.pts.length + ',' + (p.pts.length <= 12 ? p.pts.map(pointLL).join('/') : pointLL(p.pts[0]) + ',' + pointLL(p.pts[p.pts.length - 1])) + ',' + p.w : p.lat + ',' + p.lng) + ';'; return s; }
 function syncPlaces(force) {
     if (!placeGroup || !AEH.getPlaces || mode !== 'free' && !force) return;
-    let list = []; try { list = AEH.getPlaces() || []; } catch (e) {}
+    let list = []; try { list = AEH.getPlaces() || []; } catch (e) { console.debug(e); }
     const sig = placesSig(list); if (!force && sig === placeSig && placeGen === terrainGen) return;
     placeSig = sig; placeGen = terrainGen; rebuildPlaces(list); renderPanelSoon();
 }
@@ -1653,7 +1672,7 @@ function renderPanelSoon() { if (!panelHost || panelTimer) return; panelTimer = 
 const osmInput = document.createElement('input'); osmInput.type = 'file'; osmInput.accept = '.pbf'; osmInput.style.display = 'none'; document.body.appendChild(osmInput);
 osmInput.addEventListener('change', () => { if (osmInput.files.length) loadOsmFiles(osmInput.files); osmInput.value = ''; });
 /* "Load .osm.pbf file" on the 3D page opens Settings > Imported data (the host answers the event and sets detail.handled); without a host the file chooser opens as before. */
-function openImportPage() { const d = { group: 'imported', focus: 'osm', handled: false }; try { window.dispatchEvent(new CustomEvent('ae:open-settings', { detail: d })); } catch (e) {} if (!d.handled) osmInput.click(); }
+function openImportPage() { const d = { group: 'imported', focus: 'osm', handled: false }; try { window.dispatchEvent(new CustomEvent('ae:open-settings', { detail: d })); } catch (e) { console.debug(e); } if (!d.handled) osmInput.click(); }
 function renderPanel(host) {
     panelHost = host; host.innerHTML = ''; host.classList.add('e3d-panel');
     const el = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.firstElementChild; };
@@ -1674,6 +1693,11 @@ function renderPanel(host) {
     slider('Detail', 200, 700, 20, 900 - P.detail, v => v >= 600 ? 'High' : v >= 400 ? 'Med' : 'Low', v => { P.detail = 900 - v; savePrefs(); dirty = true; });
     const im = el(`<div class="e3d-row"><label>Ground colour</label><select><option value="map">Map / imagery</option><option value="elev">Elevation colours</option><option value="plain">Plain relief</option></select></div>`);
     const sel = im.querySelector('select'); sel.value = P.imagery; sel.addEventListener('change', () => { P.imagery = sel.value; savePrefs(); nodes.forEach(n => { n.texEntry = null; if (n.mat) { n.mat.map = null; n.mat.vertexColors = true; n.mat.needsUpdate = true; } }); dirty = true; }); host.appendChild(im);
+    if (window.EdgeFall) {         // 1.25.9: the waterfall at the end of the data
+        toggle('Edge of the world waterfall', 'Where the map runs out of data (Tasmania region) the sea falls into the abyss', () => EdgeFall.isOn(), v => { EdgeFall.setOn(v); dirty = true; });
+        const wf = el('<div class="e3d-row"><label>Waterfall style</label><select>' + EdgeFall.styles().map(s => '<option value="' + s[0] + '"' + (s[0] === EdgeFall.style() ? ' selected' : '') + '>' + s[1] + '</option>').join('') + '</select></div>');
+        wf.querySelector('select').addEventListener('change', e => EdgeFall.setStyle(e.target.value)); host.appendChild(wf);
+    }
     toggle('Distance haze', 'Fade the far terrain into the sky', () => P.haze, v => { P.haze = v; savePrefs(); dirty = true; });
     host.appendChild(el('<div class="static-heading">Buildings</div>'));
     host.appendChild(el(`<div class="e3d-note">${osm.count ? '<b>' + osm.count.toLocaleString() + '</b> buildings from ' + (osm.name || 'a stored file') + '. Go to or remove them in Settings > Imported data.' : 'Import an OpenStreetMap extract (.osm.pbf, for example from Geofabrik or BBBike) to show 3D buildings. You can also drop the file on the map.'}</div>`));
@@ -1710,7 +1734,8 @@ const overlayApi = {
     scaleAt: lat => W.k / Math.cos(clamp(lat, -85, 85) * D2R),
     groundAt: (lat, lng) => groundLL(lat, lng) * W.ex,
     view: () => ({ camera, FOV, viewW, viewH, ex: W.ex, mode }),
-    invalidate: () => { dirty = true; }
+    invalidate: () => { dirty = true; },
+    setClip: planes => { if (renderer) { renderer.clippingPlanes = planes || []; dirty = true; } }      // 1.25.9: global clipping planes (the edge-of-the-world waterfall cuts the ground off at the data edge)
 };
 /* EGG-HOOK:END overlay */
 
@@ -1758,7 +1783,13 @@ const camApi = {
 /* ============================ public API ============================ */
 window.Earth3D = {
     overlay: overlayApi, cam: camApi, buildings: buildingsApi,
-    refreshPlaces: () => { try { syncPlaces(true); } catch (e) {} },      // 1.25.6: redraw the places now (the Detail rectangle follows the pointer)
+    refreshPlaces: (id) => { try {       // 1.25.7: with an id only that one line is rebuilt (the Detail rectangle follows the pointer); without, all places
+        if (id == null || !placeGroup) { syncPlaces(true); return; }
+        const list = AEH.getPlaces() || [], it = list.find(x => x.id === id), i = lineList.findIndex(l => l.userData && l.userData.id === id);
+        if (!it || !it.pts || i < 0) { syncPlaces(true); return; }
+        const m = makeLine(it); if (!m) { syncPlaces(true); return; }
+        const old = lineList[i]; placeGroup.remove(old); old.geometry.dispose(); old.material.dispose(); placeGroup.add(m); placePlaceMesh(m); lineList[i] = m; placeSig = placesSig(list); dirty = true;
+    } catch (e) { console.debug('earth3d: refreshPlaces', e); } },
     pick: (x, y) => { if (mode !== 'free' || !camera || !catcher) return null; const q = llAt({ clientX: x, clientY: y }); return q ? { lat: q[0], lng: q[1] } : null; },   // 1.25.6: lat/lng of the terrain under a client pixel
     project: (lat, lng) => { if (mode !== 'free' || !camera || !catcher) return null; const q = projLL(lat, lng); if (!q) return null; const b = catcher.getBoundingClientRect(); return { x: b.left + q[0], y: b.top + q[1] }; },   // 1.25.5: client pixel of a lat/lng in the free 3D view (the Detail box connector)
     version: 1, enter: () => enter(), leave: () => leave(), toggle: () => (mode === 'off' ? enter() : leave()), isOn: () => mode !== 'off', mode: () => mode,
