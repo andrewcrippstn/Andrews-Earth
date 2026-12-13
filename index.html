@@ -13574,14 +13574,20 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
             // Track Day race egg (./trackday-egg/trackday-egg.js, ONE file, never embedded in the single-file build). Races cars on race tracks read from the .osm.pbf, in 2D and 3D.
             // EGG-HOOK:BEGIN loader (loadTrackDay). The file next to index.html is loaded if it exists; silently skipped if it is missing.
             (function loadTrackDay() {
+                setTimeout(() => {
                 if (/[?&](egg|race)=0\b/.test(location.search)) return;
                 let missing = false;
-                const s = document.createElement('script'); s.src = 'trackday-egg/trackday-egg.js' + (/^https?:$/.test(location.protocol) ? '?v=' + APP_VERSION : '');      // cache-bust on a web server (a query string breaks file:// loads) s.onerror = () => { missing = true; };
+                const s = document.createElement('script');
+                // APP_VERSION is a const declared further down (CHANGELOG block); read it only once the whole script has run, else it is in its temporal dead zone.
+                let ver = ''; try { ver = APP_VERSION; } catch (e) { ver = ''; }
+                s.src = 'trackday-egg/trackday-egg.js' + (ver && /^https?:$/.test(location.protocol) ? '?v=' + ver : '');   // cache-bust on a web server (a query string breaks file:// loads)
+                s.onerror = () => { missing = true; };
                 s.onload = () => { if (!window.TrackDayEgg || (window.TrackDayEgg.rev | 0) < 3) setTimeout(() => showToast('An old trackday-egg.js is loaded (no race track list). Replace trackday-egg/trackday-egg.js with the one from this build and refresh.', 'fa-flag-checkered'), 3000); };
                 document.head.appendChild(s);
                 document.addEventListener('keydown', (e) => {
                     if (missing && !window.TrackDayEgg && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyR') { e.preventDefault(); showToast('Track Day race file not found (trackday-egg/trackday-egg.js)', 'fa-flag-checkered'); }
                 });
+            }, 0);
             })();
             // EGG-HOOK:END loader (loadTrackDay)
             // Water data (./water-data/): not an egg but the same kind of optional plug-in. Fetches OpenFreeMap tiles once, in the background, and keeps them in IndexedDB.
