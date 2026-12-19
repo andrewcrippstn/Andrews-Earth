@@ -7,7 +7,7 @@
        hdg   compass degrees it is heading (optional: worked out from its movement when missing)
        lat lng  position (optional: worked out from sx, sy when missing)
        zlim  [min, max] map zoom the egg tolerates (optional; the cameras never zoom outside it)
-   Sources: Dogfight (SkyDogfight), Dino Tracker (DinoEgg), Cars (CarEgg), Track Day race (TrackDayEgg).
+   Sources: Dogfight (SkyDogfight), Dino Tracker (DinoEgg), Cars (CarEgg), Track Day race (TrackDayEgg), Hobart Rampage (HobartRampageEgg).
    OWN HOTKEY (1.22.0; not the Easter eggs menu): EggFocus.toggle() switches the egg camera on and off (index.html: Alt+Shift+V, settable in Settings > Map display > Easter eggs).
    While it is off nothing can be selected and nothing is drawn; switching it off lets go of the selected object.
    2D cameras move the Leaflet map (pan; zoom only in whole steps at a cut). 3D cameras (Track Day in free 3D) use Earth3D.cam.
@@ -16,7 +16,7 @@
    ============================================================================================ */
 (function () {
     'use strict';
-    const SRC = [['SkyDogfight', 'Dogfight'], ['DinoEgg', 'Dino Tracker'], ['CarEgg', 'Cars'], ['TrackDayEgg', 'Track Day'], ['TasRaidEgg', 'Tasmania raid']];
+    const SRC = [['SkyDogfight', 'Dogfight'], ['DinoEgg', 'Dino Tracker'], ['CarEgg', 'Cars'], ['TrackDayEgg', 'Track Day'], ['TasRaidEgg', 'Tasmania raid'], ['HobartRampageEgg', 'Hobart Rampage']];
     const CAMS = [['follow', 'Follow', 'Keep it centred'], ['chase', 'Chase', 'Sit behind it and look ahead'], ['cine', 'Cinematic', 'Automatic shots and cuts'], ['top', 'Top-down', 'Straight down, north up (3D)'], ['over', 'Overview', 'Frame everything in this egg'], ['free', 'Free', 'You steer']];
     const D2R = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     const host = () => window.AE_EGG_HOST;
@@ -220,6 +220,28 @@
         if (e3()) cam3D(o, dt); else cam2D(o, dt);
     }
 
+    /* ---------------- 3D ground ring (1.29.4): in the 3D view the selection ring lies on the ground under the object's feet and follows the slope ---------------- */
+    const g3 = { obj: null, mesh: null, group: null, tex: null, on: false }, g3h = { mesh: null, group: null, on: false, hov: true };   // g3: the selected object, g3h: the one the pointer is over (same ring, fainter)
+    function g3Make(g) {
+        g = g || g3; const T = window.THREE; if (!T || g.group) return !!g.group;
+        if (!g3.tex) {
+            const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'); x.lineWidth = 18; x.lineCap = 'round';
+            for (let i = 0; i < 24; i++) { const a0 = i / 24 * Math.PI * 2, a1 = a0 + Math.PI * 2 / 24 * .6; x.strokeStyle = 'rgba(0,0,0,.6)'; x.lineWidth = 30; x.beginPath(); x.arc(256, 256, 226, a0, a1); x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = 18; x.beginPath(); x.arc(256, 256, 226, a0, a1); x.stroke(); }
+            g3.tex = new T.CanvasTexture(c); g3.tex.encoding = T.sRGBEncoding;
+        }
+        const m = new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial({ map: g3.tex, transparent: true, opacity: g.hov ? .6 : 1, depthWrite: false, depthTest: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: T.DoubleSide, toneMapped: false })); m.rotation.x = -Math.PI / 2; m.renderOrder = 999; m.frustumCulled = false;
+        const grp = new T.Group(); grp.add(m); g.mesh = m; g.group = grp; g.entry = { group: grp, update() { } }; return true;
+    }
+    function g3Update(g, o) {
+        g = g || g3; o = o || st.selObj; const E = e3(), ov = E && E.overlay; if (!ov || !ov.add || !o || o.lat == null || !g3Make(g)) return false;
+        const T = window.THREE, sc = ov.scaleAt(o.lat), p = ov.llToWorld(o.lat, o.lng), d = 4 * sc, la = o.lat, lo = o.lng, dLa = 4 / 111320, dLo = 4 / (111320 * Math.cos(la * D2R));
+        const hE = ov.groundAt(la, lo + dLo), hW = ov.groundAt(la, lo - dLo), hN = ov.groundAt(la + dLa, lo), hS = ov.groundAt(la - dLa, lo);
+        const n = new T.Vector3(-(hE - hW) / (2 * d), 1, (hN - hS) / (2 * d)).normalize();   // z is south in the world, so a rising north slope tilts the normal towards +z
+        g.group.position.set(p.x, p.y + .3 * sc, p.z); g.group.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), n);
+        const R = Math.max(5, (o.len3 || 20) * .85) * sc; g.group.scale.set(R, R, R); g.mesh.rotation.z = (performance.now() / 6000) * Math.PI * 2;   // spins slowly
+        g.group.visible = true; if (!g.on) { ov.add(g.entry); g.on = true; g.ov = ov; } ov.invalidate && ov.invalidate(); return true;
+    }
+    function g3Off(g) { if (!g) { g3Off(g3); g3Off(g3h); return; } if (g.on && g.ov) { try { g.ov.remove(g.entry); } catch (e) { } g.on = false; } if (g.group) g.group.visible = false; }
     /* ---------------- ring, tag, bar ---------------- */
     function place(el, x, y, w, h) { el.style.translate = `${x}px ${y}px`;   // NOT transform: the ring spins with the CSS rotate property, which is applied OUTSIDE transform, so a translate there made it orbit the map corner ("the ring flies off")
         if (w != null) { el.style.width = w + 'px'; el.style.height = h + 'px'; } }
@@ -227,20 +249,23 @@
         const r = mapRect(), ar = areaEl.getBoundingClientRect(), ox = r.left - ar.left, oy = r.top - ar.top;
         // faint dotted rings on everything that can be selected
         let n = 0;
+        let hov3 = null;
         for (const o of st.objs) {
             if (!o.vis || o.ref === st.sel || n >= 40 || !hv || !hv.in || Math.hypot(hv.x - o.sx, hv.y - o.sy) > Math.max(o.r || 12, 12) + 10) continue;
+            if (e3() && o.lat != null) { const dd = Math.hypot(hv.x - o.sx, hv.y - o.sy); if (!hov3 || dd < hov3.d) hov3 = { o, d: dd }; continue; }   // 3D: the same ground ring as a click, a little fainter
             let d = dots[n]; if (!d) { d = dots[n] = document.createElement('div'); d.className = 'ef-dot'; areaEl.appendChild(d); }
             const R = Math.max(o.r || 12, 12) + 3; d.style.display = 'block'; place(d, ox + o.sx - R, oy + o.sy - R, R * 2, R * 2); n++;
         }
         for (let i = n; i < dots.length; i++) dots[i].style.display = 'none';
+        if (hov3 && g3Update(g3h, hov3.o)) { /* drawn */ } else g3Off(g3h);
         const o = st.selObj;
-        if (!o || !o.vis) { ringEl.style.display = 'none'; tagEl.style.display = 'none'; return; }
+        if (!o || !o.vis) { ringEl.style.display = 'none'; tagEl.style.display = 'none'; g3Off(g3); return; }
         let R = Math.max(o.r || 12, 12) + 6; if (st.rRef !== o.ref || st.rS == null) { st.rRef = o.ref; st.rS = R; } else st.rS += (R - st.rS) * .15; R = st.rS;   // (the size is eased: it wobbled with the distance)
         let rx = o.sx, ry = o.sy;
         if (e3()) {                                       // 3D: the camera is eased by the engine on its own frame, so the sampled screen position jitters by a few px; a very short low-pass takes that out (and snaps on a jump)
             const sm = st.rp; if (!sm || sm.ref !== o.ref || Math.hypot(sm.x - rx, sm.y - ry) > 90) st.rp = { ref: o.ref, x: rx, y: ry }; else { const k = 1 - Math.exp(-(st.dtL || .016) / .06); sm.x += (rx - sm.x) * k; sm.y += (ry - sm.y) * k; rx = sm.x; ry = sm.y; }
         } else st.rp = null;
-        ringEl.style.display = 'block'; place(ringEl, ox + rx - R, oy + ry - R, R * 2, R * 2);
+        if (e3() && g3Update()) ringEl.style.display = 'none'; else { g3Off(g3); ringEl.style.display = 'block'; place(ringEl, ox + rx - R, oy + ry - R, R * 2, R * 2); }
         tagEl.style.display = 'block'; tagEl.innerHTML = `${esc(o.label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ''}`;
         place(tagEl, ox + rx + R + 4, oy + ry - R - 2);
     }
@@ -284,12 +309,12 @@
     function setOpen(on) {
         if (on === st.open) return; st.open = on;
         if (on) { ensureDom(); st.last = performance.now(); render(); st.raf = requestAnimationFrame(frame); }
-        else { cancelAnimationFrame(st.raf); st.sel = null; st.selObj = null; st.cine = null; st.camEntry = null; if (barEl) { barEl.classList.remove('on'); } if (ringEl) ringEl.style.display = 'none'; if (tagEl) tagEl.style.display = 'none'; dots.forEach(d => { d.style.display = 'none'; }); }
+        else { cancelAnimationFrame(st.raf); st.sel = null; st.selObj = null; st.cine = null; st.camEntry = null; if (barEl) { barEl.classList.remove('on'); } if (ringEl) ringEl.style.display = 'none'; g3Off(); if (tagEl) tagEl.style.display = 'none'; dots.forEach(d => { d.style.display = 'none'; }); }
     }
     const toggle = () => { if (!mapOf()) return false; setOpen(!st.open); if (st.open) { const k = host().eggCamKeyLabel ? host().eggCamKeyLabel() : ''; toast('Egg camera on: click an aircraft, dinosaur or car' + (k ? ' (' + k + ' turns it off)' : '')); } else toast('Egg camera off'); return st.open; };
 
     window.EggFocus = {
-        version: 2, toggle, on: () => setOpen(!!mapOf()), off: () => setOpen(false), isOpen: () => st.open, selected: () => st.selObj && { label: st.selObj.label, egg: st.selObj.egg }, camera: () => st.cam, holds: g => !!(st.open && st.selObj && st.selObj.egg === g), setCamera: setCam, next: () => step(1), prev: () => step(-1), deselect: () => select(null),
+        version: 2, objects: () => st.objs.map(o => ({ label: o.label, x: o.sx, y: o.sy, vis: o.vis })), toggle, on: () => setOpen(!!mapOf()), off: () => setOpen(false), isOpen: () => st.open, selected: () => st.selObj && { label: st.selObj.label, egg: st.selObj.egg }, camera: () => st.cam, holds: g => !!(st.open && st.selObj && st.selObj.egg === g), setCamera: setCam, next: () => step(1), prev: () => step(-1), deselect: () => select(null),
         debug: { state: () => st, collect, pick, selectFirst: () => { collect(); if (st.objs[0]) select(st.objs[0]); return !!st.objs[0]; }, tick: t => frame(t) }
     };
 })();

@@ -101,8 +101,8 @@
     /* The map tiles stay invisible (they still load, the ocean colour is measured from them) until the old-map look is complete: the fill to the ocean colour, the border and the cherubs and
        sea monsters. Only at start-up, and only if the egg is going to draw at the start zoom. Safety: revealed after 12 s whatever happens (slow or blocked tile server, missing assets). */
     let holdOn = false, holdTimer = 0, ocDone = false, chDone = false, fadePend = 0;
-    function holdStart() { if (!wantOn()) return; holdOn = true; mapEl.classList.add('sc-hold', 'sc-hold-t'); holdTimer = setTimeout(holdRelease, 12000); }
-    function holdRelease() { if (!holdOn) return; holdOn = false; clearTimeout(holdTimer); mapEl.classList.remove('sc-hold'); setTimeout(() => mapEl.classList.remove('sc-hold-t'), 800); }
+    function holdStart() { if (!wantOn()) { try { window.__bootFrameDone && window.__bootFrameDone(); } catch (e) {} return; } holdOn = true; mapEl.classList.add('sc-hold', 'sc-hold-t'); holdTimer = setTimeout(holdRelease, 12000); }
+    function holdRelease() { try { window.__bootFrameDone && window.__bootFrameDone(); } catch (e) {} if (!holdOn) return; holdOn = false; clearTimeout(holdTimer); mapEl.classList.remove('sc-hold'); setTimeout(() => mapEl.classList.remove('sc-hold-t'), 800); }
     function holdCheck() {
         if (!holdOn || !READY) return;
         if (!ASSETS_OK || !wantOn()) return holdRelease();                                       // nothing will be drawn: show the map now
@@ -677,6 +677,7 @@ function onLand(n,u,v,w,flip){            // true if any visible part of the ima
         debug: { S, RES, cfg, oceanRGB: () => OCEAN_RGB, fadeCount: () => fadeLayers.getLayers().length, fadeInfo: () => FADE_INFO, ocean: () => OC, items: () => ITEMS, cherubs: () => chsPos(), active: wantOn, assets: () => ASSETS_OK, draw: drawFrame, sync, frame: fr } };
 
     /* ------------------------------------------------------------------ start ------------------------------------------------------------------ */
+    // 1.26.1: loaded at start-up behind the splash screen; the splash waits for holdRelease() (via __bootFrameDone), and the tiles stay hidden until the frame is complete, so the map opens already dressed
     holdStart();
     loadAssets().then(async () => {
         prepAssets(); fillEngSelects(); roll(); if (ASSETS_OK) chShuffle(); READY = true;

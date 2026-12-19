@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--surface:#fff;--surface-2:#f3f4f6;--border:#d6d9de;--border-hi:#9aa3b2;--text:#14181f;--text-2:#3b4452;--text-3:#5a6473;--accent:#c2410c;--accent-fill:#fed7aa}
+body{margin:0;font:13px system-ui;background:#889}
+.map-area{position:relative;width:1280px;height:720px;background:#9bb}
+.editor-panel{display:none;position:absolute;right:0;top:0;bottom:0;width:360px;overflow:auto;background:var(--surface);z-index:900;border-left:1px solid var(--border)}
+.editor-panel.open{display:flex;flex-direction:column}
+.editor-body{padding:12px;overflow:auto;flex:1}.editor-panel-header{display:flex;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--border)}
+.editor-field{margin:8px 0}.editor-field label{display:block;font-weight:600;margin-bottom:3px}.editor-value-row{display:flex;gap:8px;align-items:center}.editor-value-row input{flex:1}
+.toggle-row{display:flex;justify-content:space-between;align-items:center;min-height:40px}.toggle-switch input{width:18px;height:18px}
+.btn{padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2)}.editor-hint{color:var(--text-3);font-size:12px}
+</style></head><body><div class="map-area" id="ma"></div><script>
+window.__log={goTo:0,load:[],toast:[],sync:0};
+window.AE_EGG_HOST={map:{getCenter:()=>({lat:-42.88,lng:147.33})},mapAreaEl:document.getElementById('ma'),
+ closeEditorPanel(){},showToast(m){__log.toast.push(m)},syncDock(){__log.sync++},
+ goTo(){__log.goTo++;return new Promise(r=>setTimeout(()=>r(true),30))},
+ loading:{begin(t){__log.load.push('begin')},step(s,f){__log.load.push('step')},end(){__log.load.push('end')}}};
+</script><script src="/hobart-rampage/hobart-rampage.js"></script></body></html>

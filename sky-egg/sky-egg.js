@@ -627,6 +627,7 @@
     .sky-panel .toggle-row small { display: block; color: var(--text-3); font-size: 0.64rem; margin-top: 1px; }
     .sky-panel .editor-panel-footer .btn { padding: 8px 10px; font-size: 0.78rem; }
     `;
+    css.textContent += '\n.sky-panel .toggle-row[data-pref="auto"] { display: none; }';     /* 1.26.0: no auto trigger */
     document.head.appendChild(css);
     mapEl.appendChild(cv);
     const glowEl = document.createElement('div'); glowEl.className = 'skyegg-glow'; mapEl.appendChild(glowEl);
@@ -1008,13 +1009,13 @@
         <div class="editor-panel-body" id="sky-body">
             <div class="sky-pane active" data-pane="planes">
                 <div class="editor-hint sky-status" id="sky-status"><span id="sky-status-txt"></span><div class="sky-status-bar"><i id="sky-status-fill"></i></div></div>
-                <div class="toggle-row" data-sky="overlays" role="switch" tabindex="0"><div class="tr-grow">Overlays<small>Altitude numbers, callsigns and the scoreboard on the map</small></div><div class="toggle-switch"></div></div>
+                <div class="toggle-row" data-sky="overlays" role="switch" tabindex="0"><div class="tr-grow">Text and data<small>Altitude numbers, callsigns, speed and the scoreboard on the map (off by default)</small></div><div class="toggle-switch"></div></div>
                 <div class="editor-section-label">Aircraft here <span id="sky-count"></span></div>
                 <div class="sky-list" id="sky-list"></div>
                 <button class="btn btn-secondary" id="sky-belly-btn" type="button" aria-expanded="false" aria-haspopup="dialog" title="See the underside of both aircraft" style="width:100%;margin-bottom:12px"><i class="fas fa-plane"></i> Underside</button>
             </div>
             <div class="sky-pane" data-pane="settings">
-                <div class="editor-section-label">Overlays (shown when Overlays is on)</div>
+                <div class="editor-section-label">Text and data (shown when Text and data is on)</div>
                 <div class="toggle-row" data-pref="altitude" role="switch" tabindex="0"><div class="tr-grow">Altitude numbers</div><div class="toggle-switch"></div></div>
                 <div class="toggle-row" data-pref="names" role="switch" tabindex="0"><div class="tr-grow">Callsigns, speed and hover names</div><div class="toggle-switch"></div></div>
                 <div class="toggle-row" data-pref="hud" role="switch" tabindex="0"><div class="tr-grow">Scoreboard</div><div class="toggle-switch"></div></div>
@@ -1049,15 +1050,14 @@
     function setOverlays(on) { overlaysOn = !!on; syncRows(); S.hudT = 0; if (!on) { tipEl.style.display = 'none'; hudEl.style.display = 'none'; } }
     // ONE hotkey for both: panel open + overlays on, or panel closed + overlays off
     function hotkeyToggle() {
-        if (panelOpen()) { closePanel(); setOverlays(false); }
-        else if (overlaysOn) setOverlays(false);
-        else { openPanel(); setOverlays(true); }
+        if (panelOpen()) closePanel(); else openPanel();                    // 1.27.0: the fight looks the same with or without the panel; text and data is its own switch
     }
     new MutationObserver(() => { if (editorPanel.classList.contains('open') && panelOpen()) closePanel(); }).observe(editorPanel, { attributes: true, attributeFilter: ['class'] });
     function watchDinoPanel() { const dp = $('egg-panel'); if (dp) new MutationObserver(() => { if (dp.classList.contains('open') && panelOpen()) closePanel(); }).observe(dp, { attributes: true, attributeFilter: ['class'] }); return !!dp; }
     if (!watchDinoPanel()) setTimeout(watchDinoPanel, 2500);
     window.SkyDogfight = {
         version: 1, toggle: hotkeyToggle, open: openPanel, close: closePanel, isOpen: panelOpen,
+        launch: () => { openPanel(); return startScene(true); },      // 1.26.0: the Easter eggs list: open the panel and start the fight straight away
         start: () => startScene(true), stop: () => endScene('Dogfight stopped'), die: dieScene, isDying: () => !!(S.running && sim && sim.D && sim.D.aborted), isRunning: () => S.running, overlays: () => overlaysOn,
         // objects the egg camera (egg-focus/egg-focus.js) can select and track: screen px as drawn in the last frame; hdg = compass degrees (sim y is north)
         focusObjects: () => (S.running && sim && sim.D) ? sim.D.planes.filter(p => p.state === 'alive' && p.sx != null).map(p => ({ ref: p, alt: SM.altV(Math.max(0, p.z || 0) * S.gs) + 3, len3: SK_SPRITE_M * S.gs * P.size * (p.sz || 1), label: p.name || 'Aircraft', sub: sideLabel(p) + ' \u00b7 ' + Math.round(Math.max(0, p.z || 0)) + ' m', sx: p.sx, sy: p.sy, r: p.sR || 14, vis: !!p.vis, hdg: 90 - p.h * 180 / Math.PI, lat: p.ll3 ? p.ll3[0] : undefined, lng: p.ll3 ? p.ll3[1] : undefined, zlim: [0, trigZoom()] })) : [],
@@ -1127,7 +1127,7 @@
         const c = blockCtx(), why = skyBlockReason(c), el = $('sky-status'); let txt, bar = 0;
         const dz = dinoZoom().toFixed(1), tz = c.trigZoom.toFixed(1), fz = c.floorZoom.toFixed(1), left = Math.max(0, Math.ceil((c.idleNeedMs - c.idleMs) / 1000));
         if (why === 'running') txt = S.paused ? 'Dogfight paused' : 'Dogfight in progress \u00b7 hover over a plane to hear it', bar = 1;
-        else if (why === 'off') txt = 'Auto trigger is off \u00b7 zoom ' + c.zoom.toFixed(1);
+        else if (why === 'off') txt = 'Press Start dogfight to begin \u00b7 zoom ' + c.zoom.toFixed(1);
         else if (why === 'zoom') { txt = 'Zoom ' + c.zoom.toFixed(1) + ' \u00b7 zoom out to ' + tz + ' or lower (the dinosaurs start at ' + dz + ')'; bar = clamp(1 - (c.zoom - c.trigZoom) / 3, 0, 1) * .5; }
         else if (why === 'far') { txt = 'Zoom ' + c.zoom.toFixed(1) + ' \u00b7 too far out \u00b7 zoom in to ' + fz + ' or higher'; bar = clamp(1 - (c.floorZoom - c.zoom) / 3, 0, 1) * .5; }
         else if (why === 'idle') { txt = 'Zoom ' + c.zoom.toFixed(1) + ' \u2713 \u00b7 leave the app idle ' + left + ' s more\u2026'; bar = .5 + clamp(c.idleMs / c.idleNeedMs, 0, 1) * .5; }
@@ -1147,7 +1147,7 @@
         let empty = list.querySelector('.sky-empty');
         if (!ps.length) {
             for (const [id, r] of rows) { r.remove(); rows.delete(id); }
-            if (!empty) { empty = document.createElement('div'); empty.className = 'sky-empty'; empty.textContent = 'None yet. Zoom in past the dinosaurs\u2019 level and leave the app idle, or press Start dogfight.'; list.appendChild(empty); }
+            if (!empty) { empty = document.createElement('div'); empty.className = 'sky-empty'; empty.textContent = 'None yet. Press Launch.'; list.appendChild(empty); }
             return;
         }
         if (empty) empty.remove();
@@ -1179,7 +1179,7 @@
     blockCtx = () => {
         const now = performance.now(), e3 = E3(); let r = visibleRect(), zoom = map.getZoom(), anim = !!zAnim;
         if (e3) { const ov = e3.overlay.view(), rg = window.Earth3D.cam.get().range; r = { x0: 0, y0: 0, x1: ov.viewW, y1: ov.viewH }; anim = false; zoom = rg < 400 ? 99 : rg > 60000 ? 0 : (floorZoom() + trigZoom()) / 2; }   // 3D: any camera range from 400 m to 60 km
-        return { auto: P.auto, running: S.running, hidden: document.hidden, anim, dinoRunning: dinoRunning(), zoom, trigZoom: trigZoom(), floorZoom: floorZoom(),
+        return { auto: false /* 1.26.0: never starts on its own */, running: S.running, hidden: document.hidden, anim, dinoRunning: dinoRunning(), zoom, trigZoom: trigZoom(), floorZoom: floorZoom(),
             w: r.x1 - r.x0, h: r.y1 - r.y0, idleMs: now - lastActivity, idleNeedMs: P.idle * 1000, sinceEndMs: now - lastEnd };
     };
     function tick() {

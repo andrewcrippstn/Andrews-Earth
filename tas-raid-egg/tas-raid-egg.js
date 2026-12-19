@@ -283,7 +283,7 @@
     const { map, mapAreaEl, editorPanel, closeEditorPanel, showToast } = AEH;
     const { AC, renderPlane, shadowPlane, basisOf, squareUp, V } = SM;
     const store = { get(k, d) { try { const v = localStorage.getItem('ae.raid.' + k); return v === null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('ae.raid.' + k, v); } catch (e) {} } };
-    const P = { auto: store.get('auto', '1') === '1', zoom: clamp(+store.get('zoom', 13.5) || 13.5, 11, 18), idle: clamp(+store.get('idle', 25) || 25, 5, 180), speed: clamp(+store.get('speed2', .6) || .6, .25, 3), size: clamp(+store.get('size', 1) || 1, .6, 3), pat: store.get('pat', 'random'), target: store.get('target', '1') === '1' };
+    const P = { city: store.get('city', ''), auto: false /* 1.26.0: raids never start on their own: Launch or Start raid here */, zoom: clamp(+store.get('zoom', 13.5) || 13.5, 11, 18), idle: clamp(+store.get('idle', 25) || 25, 5, 180), speed: clamp(+store.get('speed2', .6) || .6, .25, 3), size: clamp(+store.get('size', 1) || 1, .6, 3), pat: store.get('pat', 'random'), target: store.get('target', '1') === '1' };
     const TGT_R = 350;                                   // the marked target: the aim point of the raid (city centre) and a ring round it, in metres
     const E3 = () => { const E = window.Earth3D; return E && E.overlay && E.overlay.ready && E.overlay.ready() && E.mode && E.mode() !== 'off' && window.THREE ? E : null; };
     const bld = () => { const E = window.Earth3D; return E && E.buildings && E.buildings.count() > 0 ? E.buildings : null; };
@@ -299,7 +299,7 @@
     const bcv = document.createElement('canvas'); bcv.id = 'raidegg-bld'; const bctx = bcv.getContext('2d');          // the buildings, redrawn only when the map or a building changes
     const css = document.createElement('style'); css.id = 'raid-egg-css';
     css.textContent = `#raidegg-bld{position:absolute;left:0;top:0;z-index:450;pointer-events:none;will-change:transform}#raidegg-canvas{position:absolute;left:0;top:0;z-index:451;pointer-events:none}
-    #raid-panel .rp-cities{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}#raid-panel .rp-city{font-size:.74rem;padding:5px 10px}
+    #raid-panel .rp-cities{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}#raid-panel .rp-city{font-size:.74rem;padding:5px 10px}#raid-panel .rp-city.sel{background:var(--accent);border-color:var(--accent);color:#fff}
     #raid-badge{position:absolute;left:12px;top:12px;z-index:1180;width:30px;height:30px;border-radius:50%;display:none;align-items:center;justify-content:center;cursor:pointer;background:rgba(18,20,26,.82);color:#ffb347;border:1px solid rgba(255,255,255,.22);font-size:13px;box-shadow:0 1px 6px rgba(0,0,0,.35)}
     #raid-badge.on{display:flex;animation:raidpulse 1.6s ease-in-out infinite}@keyframes raidpulse{50%{box-shadow:0 0 0 5px rgba(255,179,71,.25)}}
     .raid-panel .rp-status{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}.raid-panel .rp-bar{height:4px;border-radius:2px;background:var(--surface-3);overflow:hidden}.raid-panel .rp-bar i{display:block;height:100%;width:0;background:var(--accent-fill);transition:width .2s linear}
@@ -535,7 +535,7 @@
     }
     function status() {                                  // { why (null = a raid can start now), txt, bar 0..1 } for the panel's status line and bar
         const v = viewCentre(), z = v.zoom, idleMs = performance.now() - lastActivity, need = P.idle * 1000, left = Math.max(0, Math.ceil((need - idleMs) / 1000));
-        if (!P.auto) return { why: 'off', txt: 'Auto start is off', bar: 0 };
+        if (!P.auto) return { why: 'off', txt: S.running ? 'A raid is on: ' + (S.sim ? S.sim.D.name : '') : 'Ready: pick a city and press Launch', bar: S.running ? 1 : 0 };
         if (S.running) return { why: 'running', txt: 'A raid is on: ' + (S.sim ? S.sim.D.name : ''), bar: 1 };
         if (document.hidden) return { why: 'hidden', txt: 'This tab is in the background', bar: 0 };
         if (eggKilled()) return { why: 'killed', txt: 'Stopped with the stop hotkey until you close this window', bar: 0 };
@@ -561,28 +561,30 @@
         }
         return out;
     }
-    function startRaid(manual, patId) {
+    function denseAim(aim) {      // the target is always ON buildings: move the aim point to the middle of the densest group of buildings near the chosen spot
+        const q = bld().near(aim.lat, aim.lng, 1600) || [];
+        if (q.length) {
+            const mlg = 111320 * Math.cos(aim.lat * D2R), pts = []; const step = Math.max(1, Math.floor(q.length / 700));
+            for (let i = 0; i < q.length; i += step) pts.push([(q[i].lng - aim.lng) * mlg, (q[i].lat - aim.lat) * 111320, q[i]]);
+            let best = null, bs = -1; for (const a of pts) { let c = 0; for (const b of pts) { const dx = a[0] - b[0], dy = a[1] - b[1]; if (dx * dx + dy * dy < 62500) c++; } const sc = c - Math.hypot(a[0], a[1]) * .004; if (sc > bs) { bs = sc; best = a; } }
+            if (best) aim = { lat: best[2].lat, lng: best[2].lng };
+        }
+        return aim;
+    }
+    function startRaid(manual, patId, opt) {      // opt (1.28.0, from Launch): { city, aim, A } = the view is already framed on this aim with this approach radius
         if (S.running) return false; if (!bld()) { if (manual) showToast('Load a Tasmania .osm.pbf first (Settings > Imported data): the raids bomb its buildings', 'fa-city'); return false; }
-        const v = viewCentre(), city = nearestCity(v.lat, v.lng, manual ? 400000 : 6000); if (!city) { if (manual) showToast('Move the map to Hobart, Launceston, Devonport or Burnie: the raids are for those', 'fa-city'); return false; }
+        const v = viewCentre(), city = opt ? opt.city : nearestCity(v.lat, v.lng, manual ? 400000 : 6000); if (!city) { if (manual) showToast('Move the map to Hobart, Launceston, Devonport or Burnie: the raids are for those', 'fa-city'); return false; }
         const pat = patId ? PAT_BY[patId] : pickPat(), cd = distM(v.lat, v.lng, city.lat, city.lng);
         // the raid is over the part of the city you are looking at (or the city centre when you are on the edge of it or have panned elsewhere)
-        let aim = cd < 3200 ? { lat: v.lat, lng: v.lng } : { lat: city.lat, lng: city.lng };
-        {   // the target is always ON buildings: move the aim point to the middle of the densest group of buildings near the chosen spot
-            const q = bld().near(aim.lat, aim.lng, 1600) || [];
-            if (q.length) {
-                const mlg = 111320 * Math.cos(aim.lat * D2R), pts = []; const step = Math.max(1, Math.floor(q.length / 700));
-                for (let i = 0; i < q.length; i += step) pts.push([(q[i].lng - aim.lng) * mlg, (q[i].lat - aim.lat) * 111320, q[i]]);
-                let best = null, bs = -1; for (const a of pts) { let c = 0; for (const b of pts) { const dx = a[0] - b[0], dy = a[1] - b[1]; if (dx * dx + dy * dy < 62500) c++; } const sc = c - Math.hypot(a[0], a[1]) * .004; if (sc > bs) { bs = sc; best = a; } }
-                if (best) aim = { lat: best[2].lat, lng: best[2].lng };
-            }
-        }
+        let aim = opt ? opt.aim : cd < 3200 ? { lat: v.lat, lng: v.lng } : { lat: city.lat, lng: city.lng };
+        if (!opt) aim = denseAim(aim);
         S.city = city; S.ll = aim; S.mlat = 111320; S.mlng = 111320 * Math.cos(aim.lat * D2R); S.patKey = pat.id; S.night = !!pat.night;
         S.B = loadBuildings(aim.lat, aim.lng, 2800); S.bVer = 0; S.bDirty = true; S.dirtyB.length = 0; S.hit = new Set(); S.cT = null; job = null; S.byI = new Map(S.B.map(b => [b.i, b]));
         if (S.B.length < 120) { if (manual) showToast('There are hardly any buildings in your file around here: pick the middle of the city', 'fa-city'); S.B = []; return false; }
-        const E = E3(), A = clamp((E ? v.radiusM * 1.1 : v.radiusM * 1.25), 1800, pat.A);
+        const E = E3(), A = opt ? opt.A : clamp((E ? v.radiusM * 1.1 : v.radiusM * 1.25), 1800, pat.A);
         const sim = createRaidSim({ pat, A, hdg: cityHdg(city), wind: [6, -3], vscale: 3.2 * P.size, buildings: S.B, name: city.name + ': ' + pat.label + ' (what-if)' });
         S.sim = sim; S.running = true; S.over = false; S.paused = false; S.pending = []; S.last = performance.now(); S.hudT = 0;
-        if (!E) { if (!mapAreaEl.contains(bcv)) mapAreaEl.appendChild(bcv); if (!mapAreaEl.contains(cv)) mapAreaEl.appendChild(cv); cv.style.display = ''; bcv.style.display = ''; S.bDirty = true; sizeCanvas(); if (v.zoom < 13.4) map.setView([aim.lat, aim.lng], 13.6, { animate: true }); }
+        if (!E) { if (!mapAreaEl.contains(bcv)) mapAreaEl.appendChild(bcv); if (!mapAreaEl.contains(cv)) mapAreaEl.appendChild(cv); cv.style.display = ''; bcv.style.display = ''; S.bDirty = true; sizeCanvas(); if (!opt && v.zoom < 13.4) map.setView([aim.lat, aim.lng], 13.6, { animate: true }); }
         showBadge(true); updateHud(true); touch(); S.raf = requestAnimationFrame(frame); try { window.dispatchEvent(new Event('ae:raid')); } catch (e) {}
         showToast('💣 What-if raid on ' + city.name + ': ' + pat.label + '. Tasmania was never bombed; this is modelled on ' + pat.ref + '.', 'fa-bomb');
         syncPanel(); return true;
@@ -635,17 +637,17 @@
         <div class="editor-panel-body">
             <div class="editor-hint rp-status" id="raid-status"><span id="raid-status-txt"></span><div class="rp-bar"><i id="raid-status-fill"></i></div></div>
             <div class="rp-live" id="raid-live"></div>
-            <div class="rp-note">Tasmania was never bombed in WWII. Zoom into Hobart, Launceston, Devonport or Burnie with a .osm.pbf of buildings loaded and, after you stop for a while, a what-if raid is picked for that city. The raids reuse the aircraft of real Japanese raids on Australia.</div>
+            <div class="rp-note">Tasmania was never bombed in WWII. Load a .osm.pbf of buildings, pick Hobart, Launceston, Devonport or Burnie below and press Launch: the map goes to that city and a what-if raid is flown over it. The raids reuse the aircraft of real Japanese raids on Australia.</div>
             <div class="editor-section-label">Raid</div>
             <div class="editor-field"><label for="raid-pat">Which raid</label><select id="raid-pat" class="editor-input"></select></div>
             <div class="rp-info" id="raid-info"></div>
             <div class="toggle-row" id="raid-tgt" role="switch" tabindex="0"><div class="tr-grow">Show the target<small>A red ring on the ground at the raid's aim point (2D and 3D)</small></div><div class="toggle-switch"></div></div>
-            <div class="editor-section-label" style="margin-top:14px">Cities</div>
+            <div class="editor-section-label" style="margin-top:14px">City for the raid</div>
             <div class="rp-cities" id="raid-cities"></div>
-            <div class="editor-section-label" style="margin-top:14px">Trigger</div>
+            <div hidden><div class="editor-section-label" style="margin-top:14px">Trigger</div>
             <div class="toggle-row" id="raid-auto" role="switch" tabindex="0"><div class="tr-grow">Start raids automatically<small>When you zoom in on a city and leave the map alone</small></div><div class="toggle-switch"></div></div>
             <div class="editor-field"><label for="raid-zoom">Zoomed in at least</label><div class="editor-value-row"><input type="range" id="raid-zoom" min="11" max="18" step="0.5"><span class="val" id="raid-zoom-val"></span></div></div>
-            <div class="editor-field"><label for="raid-idle">Idle time before the raid</label><div class="editor-value-row"><input type="range" id="raid-idle" min="5" max="180" step="5"><span class="val" id="raid-idle-val"></span></div></div>
+            <div class="editor-field"><label for="raid-idle">Idle time before the raid</label><div class="editor-value-row"><input type="range" id="raid-idle" min="5" max="180" step="5"><span class="val" id="raid-idle-val"></span></div></div></div>
             <div class="editor-section-label" style="margin-top:14px">Look &amp; speed</div>
             <div class="editor-field"><label for="raid-size">Aircraft size</label><div class="editor-value-row"><input type="range" id="raid-size" min="0.6" max="3" step="0.1"><span class="val" id="raid-size-val"></span></div></div>
             <div class="editor-field"><label for="raid-speed">Time scale</label><div class="editor-value-row"><input type="range" id="raid-speed" min="0.25" max="3" step="0.05"><span class="val" id="raid-speed-val"></span></div></div>
@@ -679,15 +681,47 @@
         $('raid-live').style.display = S.running ? '' : 'none'; if (S.running) updateHud(true);
     }
     const tgtRow = $('raid-tgt'); const setTgt = v => { P.target = !!v; store.set('target', v ? '1' : '0'); syncPanel(); }; tgtRow.addEventListener('click', () => setTgt(!P.target)); tgtRow.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setTgt(!P.target); } });
-    { const box = $('raid-cities'); for (const c of CITIES) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-secondary rp-city'; b.innerHTML = '<i class="fas fa-location-crosshairs"></i> '; b.append(c.name); b.title = 'Go to ' + c.name;
-        b.addEventListener('click', () => { try { if (E3() && Earth3D.cam && Earth3D.cam.goto({ lat: c.lat, lng: c.lng, range: 6000, pitch: 55 })) { /* flown there in 3D */ } else if (false) Earth3D.cam.goto({ lat: c.lat, lng: c.lng, range: 6000, pitch: 55 }); else map.setView([c.lat, c.lng], Math.max(P.zoom, 13.5)); } catch (e) { try { map.setView([c.lat, c.lng], 14); } catch (e2) {} } }); box.appendChild(b); } }
+    // 1.27.0: the city buttons SELECT the city the raid is flown over (and pan there); Launch pans to the selected city first, then starts the raid
+    function goCity(c) {
+        return new Promise(res => {
+            try {
+                if (E3() && Earth3D.cam && Earth3D.cam.goto({ lat: c.lat, lng: c.lng, range: 6000, pitch: 55 })) { setTimeout(res, 2200); return; }          // flown there in 3D
+                const v = viewCentre(), z = Math.max(map.getZoom(), 14);
+                if (distM(v.lat, v.lng, c.lat, c.lng) < 150 && map.getZoom() >= 14) return res();
+                let done = false; const fin = () => { if (done) return; done = true; map.off('moveend', fin); setTimeout(res, 150); };
+                map.on('moveend', fin); map.flyTo([c.lat, c.lng], z, { duration: 1.6 }); setTimeout(fin, 4500);
+            } catch (e) { res(); }
+        });
+    }
+    const cityByKey = k => CITIES.find(c => c.key === k) || null;
+    function chosenCity() {                                                          // the selected city, else the nearest one that has buildings in the loaded file, else the nearest
+        const sel = cityByKey(P.city); if (sel) return sel;
+        const v = viewCentre(), byD = (a, b) => distM(v.lat, v.lng, a.lat, a.lng) - distM(v.lat, v.lng, b.lat, b.lng);
+        try { if (bld()) { const ok = CITIES.filter(c => (bld().near(c.lat, c.lng, 2800) || []).length >= 120).sort(byD)[0]; if (ok) return ok; } } catch (e) {}
+        return CITIES.slice().sort(byD)[0];
+    }
+    function syncCities() { const sel = chosenCity(), pick = !!cityByKey(P.city); $('raid-cities').querySelectorAll('.rp-city').forEach(b => { const on = pick && b.dataset.key === sel.key; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); }
+    { const box = $('raid-cities'); for (const c of CITIES) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-secondary rp-city'; b.dataset.key = c.key; b.innerHTML = '<i class="fas fa-location-crosshairs"></i> '; b.append(c.name); b.title = 'Select ' + c.name + ' for the raid and go there';
+        b.addEventListener('click', () => { P.city = c.key; store.set('city', c.key); syncCities(); goCity(c); }); box.appendChild(b); } syncCities(); }
     setInterval(() => { if (panelOpen()) syncPanel(); }, 400); fillInfo(); sliders();
     document.addEventListener('keydown', e => {
         if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyT') { e.preventDefault(); panelOpen() ? closePanel() : openPanel(); return; }
         if (e.key === 'Escape' && panelOpen() && !(e.target && e.target.closest && e.target.closest('input, textarea, select'))) closePanel();
     });
     window.TasRaidEgg = {
-        version: 1, toggle: () => (panelOpen() ? closePanel() : openPanel()), open: openPanel, close: closePanel, isOpen: panelOpen,
+        version: 1, toggle: () => (panelOpen() ? closePanel() : openPanel()), open: openPanel,
+        launch: async () => {
+            openPanel(); if (S.running) return true;
+            if (!bld()) return startRaid(true, null);                                // says why (needs the .osm.pbf)
+            const city = chosenCity(); if (!city) return startRaid(true, null);
+            // 1.28.0: go to the city and frame it so the aircraft's approach AND the target are both on screen, then start
+            const pat = pickPat(), aim = denseAim({ lat: city.lat, lng: city.lng }), A = clamp(3000, 1800, pat.A), R = A * 1.15, dLa = R / 111320, dLo = R / (111320 * Math.cos(aim.lat * D2R));
+            syncCities();
+            if (AEH && AEH.frame) await AEH.frame([[aim.lat - dLa, aim.lng - dLo], [aim.lat + dLa, aim.lng + dLo]], { pitch: 55, margin: 1.0, maxZoom: 15.5 });
+            else await goCity(city);
+            return startRaid(true, pat.id, { city, aim, A });
+        },      // 1.26.0: the Easter eggs list: open the panel and start the raid straight away
+ close: closePanel, isOpen: panelOpen,
         start: (patId) => startRaid(true, patId), stop: () => endRaid('Raid stopped'), die: () => endRaid('quiet'), isDying: () => false, isRunning: () => S.running, claims, rebuild,
         // objects the egg camera (egg-focus/egg-focus.js) can select and track
         focusObjects: () => !S.running || !S.sim ? [] : S.sim.D.planes.filter(p => p.state !== 'gone' && p.sx != null).map(p => ({ ref: p, label: p.name, sub: (p.role === 'bomber' ? 'bomber' : p.role === 'escort' ? 'escort' : 'defender') + ' · ' + Math.round(p.z) + ' m', sx: p.sx, sy: p.sy, r: p.sR || 14, vis: !!p.vis, alt: SM.altV(p.z) + 3, len3: 14 * (p.sz || 1) * 3.2 * P.size, hdg: 90 - p.h * 180 / Math.PI, lat: p.ll3 ? p.ll3[0] : toLL(p.x, p.y)[0], lng: p.ll3 ? p.ll3[1] : toLL(p.x, p.y)[1], zlim: [0, 99] })),

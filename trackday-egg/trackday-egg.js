@@ -1,3 +1,11 @@
+{   /* BUILD STAMP: on EVERY code change set BUILD_STAMP to the current local time (YYYY-MM-DD HH:MM:SS, Australia/Hobart).
+       If no clock is available set BUILD_STAMP = 'unknown' and increment BUILD_VERSION; with a clock set BUILD_VERSION = null. (tools/stamp.py does it.)
+       This file is loaded separately from index.html (and can be cached separately), so it has its own pair; it reports to the page footer through addBuild(). */
+    const BUILD_STAMP   = '2026-12-20 07:42:13'; // BUILD_STAMP
+    const BUILD_VERSION = null;                  // BUILD_VERSION
+    const BUILD_NOTE    = 'AI had no clock access — version bumped.';
+    try { if (window.addBuild) window.addBuild('trackday-egg.js', BUILD_STAMP, BUILD_VERSION, BUILD_NOTE); } catch (e) { console.debug(e); }
+}
 /* =====================================================================================================
    TRACK DAY RACE EASTER EGG (optional). Lives OUTSIDE index.html, in ./trackday-egg/trackday-egg.js (this one file).
    The app runs normally without it; the loader in index.html ("EGG-HOOK:BEGIN loader", loadTrackDay) just skips it.
@@ -821,8 +829,8 @@ function initRace() {
 /* ===================================== settings ===================================== */
 const KEY = 'ae.race.';
 const store = { get(k, d) { try { const v = localStorage.getItem(KEY + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) {} } };
-const P = { on: store.get('on', true) !== false, laps: store.get('laps', 3), inc: store.get('inc', 1), asphalt: store.get('asphalt', true) !== false, walls: store.get('walls', true) !== false, zoom: store.get('zoom', 17) };
-const CAR_LEN = 5.2, ZMIN = 14, ZMAX = 20;
+const P = { on: true /* 1.26.0: the old 'race when a track is in view' switch is gone */, laps: store.get('laps', 3), inc: store.get('inc', 1), asphalt: store.get('asphalt', true) !== false, walls: store.get('walls', true) !== false, zoom: store.get('zoom', 17) };
+const CAR_LEN = 5.2, ZGO = 17;      // 1.28.0: no zoom settings any more: a launch / track click flies to the start area at this map zoom (about the same ground per pixel in 3D) and the race starts on arrival
 const mppAtZoom = (lat, z) => 156543.03392 * Math.cos(lat * D2R) / Math.pow(2, z);
 
 /* ===================================== tracks (from the .osm.pbf), kept in IndexedDB ===================================== */
@@ -951,8 +959,9 @@ function attach(kind) {
 function detach() { try { const o = window.Earth3D && window.Earth3D.overlay; if (o && o.remove) o.remove(ov); } catch (e) {} if (scene2 && rootG) scene2.remove(rootG); if (canvas2) canvas2.style.display = 'none'; }
 async function startRace(tr) {
     if (act || activating) return; activating = true;
-    try { await loadThree(); ensureAssets(); } catch (e) { activating = false; note = 'three.js could not be loaded'; status(); return; }
-    activating = false; if (act || !P.on) return;
+    const LD = AEH.loading, showLd = !!(LD && !window.THREE); if (showLd) LD.begin('Track Day race', 'Loading the 3D engine\u2026');
+    try { await loadThree(); ensureAssets(); } catch (e) { activating = false; note = 'three.js could not be loaded'; status(); return; } finally { if (showLd) LD.end(); }
+    activating = false; if (act) return;
     ensureBase(tr); cur = tr; EL = makeEL(tr); laps = +P.laps || 3; INC = +P.inc; act = { tr, kind: null, ex: 0 };
     attach(viewKind()); initRace(); status(); startLoop();
 }
@@ -996,15 +1005,11 @@ function look(tr) {
     for (const s of tr.samp) { const q = map.latLngToContainerPoint(s); if (q.x < 0 || q.y < 0 || q.x > sz.x || q.y > sz.y) continue; const dist = Math.hypot(q.x - hw, q.y - hh); if (!best || dist < best.dist) best = { dist, mpp: mppAtZoom(s[0], map.getZoom()) }; }
     return best;
 }
-function monitor() {
-    if (!tracks.length) return;
-    if (!P.on || document.hidden) { if (act) stopRace(); return; }
-    if (othersRunning()) { if (act) stopRace(); return; }
-    if (act) { if (window.EggFocus && EggFocus.holds && EggFocus.holds('TrackDayEgg')) return; const l = look(act.tr); if (!l || l.mpp > mppAtZoom(act.tr.lat, P.zoom) * 1.25) stopRace(); return; }
-    if (activating || parsing) return;
-    let pick = null;
-    for (const tr of tracks) { const l = look(tr), ok = !!l && l.mpp <= mppAtZoom(tr.lat, P.zoom); if (!ok) { tr.hold = false; continue; } if (tr.hold) continue; if (!pick || l.dist < pick.dist) pick = { tr, dist: l.dist }; }
-    if (pick) startRace(pick.tr);
+function monitor() {      // 1.28.0: only ends races now: a race starts when the view arrives at a track (goTrack), never by zoom
+    if (!tracks.length || !act) return;
+    if (document.hidden || othersRunning()) { stopRace(); return; }
+    if (window.EggFocus && EggFocus.holds && EggFocus.holds('TrackDayEgg')) return;
+    const l = look(act.tr); if (!l || l.mpp > mppAtZoom(act.tr.lat, ZGO) * 4) stopRace();      // the track left the view, or you zoomed well out
 }
 setInterval(monitor, 250);
 
@@ -1031,13 +1036,11 @@ css.textContent = `
 document.head.appendChild(css);
 const panel = document.createElement('div'); panel.className = 'editor-panel egg-slot race-panel'; panel.id = 'race-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Track Day race easter egg');
 panel.innerHTML = '<div class="editor-panel-header"><div class="editor-panel-title">Track Day race<small>Easter egg \u00b7 Alt+Shift+R to close</small></div><button type="button" class="editor-panel-close td-x" aria-label="Close (Esc)" title="Close (Esc)"><i class="fas fa-times"></i></button></div><div class="editor-panel-body">'
-    + '<label class="td-row"><input type="checkbox" id="td-on"><span>Race the cars when a race track is in view and you are zoomed in</span></label>'
-    + '<div class="td-field"><label for="td-zoom">Start the race at map zoom</label><div class="td-val"><input type="range" id="td-zoom" min="' + ZMIN + '" max="' + ZMAX + '" step=".5"><span id="td-zoom-val"></span></div><div class="td-note" id="td-zoom-note"></div></div>'
     + '<div class="td-field"><label for="td-laps">Laps</label><select id="td-laps"><option>1</option><option>3</option><option>5</option><option>10</option></select></div>'
     + '<div class="td-field"><label for="td-inc">Crashes</label><select id="td-inc"><option value="0">Off</option><option value=".4">Rare</option><option value="1">Normal</option><option value="2.5">Chaos</option></select></div>'
     + '<label class="td-row"><input type="checkbox" id="td-asphalt"><span>Draw the asphalt (track surface, lines, finish line)</span></label>'
     + '<label class="td-row"><input type="checkbox" id="td-walls"><span>Draw the walls</span></label>'
-    + '<p class="td-note">Tracks come from the .osm.pbf file. The cars are drawn true scale, so they only show once you are zoomed in. Laps and crashes apply to the next race. Zoom out or move away to reset.</p>'
+    + '<p class="td-note">Tracks come from the .osm.pbf file. Pick a track (or press Launch for the nearest one): the view flies there, in 2D or 3D, and the race starts when it arrives. Laps and crashes apply to the next race. Move away or zoom well out to end it.</p>'
     + '<div class="td-h">Race tracks</div><div id="td-tracks" class="td-tracks"></div>'
     + '<div class="td-btns"><button type="button" class="td-btn" id="td-load">Load .osm.pbf\u2026</button><button type="button" class="td-btn" id="td-clear">Forget tracks</button></div>'
     + '<div class="td-status" id="td-status" role="status"></div><p class="td-note" style="margin-top:10px;opacity:.7">trackday-egg.js 1.25.6</p></div>';
@@ -1051,23 +1054,35 @@ function trackList() {                                  // every race track foun
     const box = $('td-tracks'), sig = tracks.map(t => t.name + '|' + t.lat).join(';'); if (sig === listSig) return; listSig = sig; box.textContent = '';
     if (!tracks.length) { const e = document.createElement('div'); e.className = 'td-note'; e.textContent = 'None yet.'; box.appendChild(e); return; }
     tracks.forEach((tr, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'td-btn td-track'; b.title = 'Go to this track'; b.innerHTML = '<i class="fas fa-flag-checkered"></i> '; b.append(tr.name || ('Race track ' + (i + 1)));
-        b.addEventListener('click', () => { try { tr.hold = false; const E = window.Earth3D, o = E3(), size = tr.bb ? Math.max(120, map.distance(tr.bb.getSouthWest(), tr.bb.getNorthEast())) : 800;
-            if (o && E.cam) { const v = o.view(), need = mppAtZoom(tr.lat, P.zoom) * v.viewH / (2 * Math.tan(v.FOV * D2R / 2)) * .7; if (E.cam.goto({ lat: tr.lat, lng: tr.lon, range: Math.max(80, Math.min(size * 1.1, need)), pitch: 50 })) return; }      // close enough that the race starts (the camera must be within about 'need' metres)
-            map.fitBounds(tr.bb, { maxZoom: Math.max(P.zoom + .3, 16) }); } catch (e) { try { map.setView([tr.lat, tr.lon], 16); } catch (e2) {} } }); box.appendChild(b); });
+        b.addEventListener('click', () => { goTrack(tr); showToast('Heading to ' + (tr.name || ('race track ' + (i + 1))), 'fa-flag-checkered'); }); box.appendChild(b); });   // 1.27.0: always a toast, so a click is never silent
+}
+let goSeq = 0;
+function stopOthers() {      // the race is the egg you asked for: any other egg that is running is stopped (a race never runs beside another egg)
+    try { ((window.AE_EGGS && window.AE_EGGS.defs) || []).forEach((d) => { if (d.key === 'race' || d.always || d.util) return; const a = window[d.global]; if (a && a.isRunning && a.isRunning()) (a.stop || a.die || (() => {})).call(a); }); } catch (e) { console.debug(e); }
+}
+async function goTrack(tr) {      // go to the track (2D map or 3D camera, whichever is up), then start the race as soon as the view has arrived
+    const my = ++goSeq;
+    try {
+        if (act && act.tr !== tr) stopRace(); tr.hold = false; note = ''; stopOthers(); status();
+        const size = tr.bb ? Math.max(120, map.distance(tr.bb.getSouthWest(), tr.bb.getNorthEast())) : 800, s0 = tr.samp && tr.samp[0] ? tr.samp[0] : [tr.lat, tr.lon];      // the start/finish area, not the middle of the infield
+        const o = E3(), v = o ? o.view() : null, need = v ? mppAtZoom(tr.lat, ZGO) * v.viewH / (2 * Math.tan(v.FOV * D2R / 2)) * .7 : 0;
+        if (AEH.goTo) await AEH.goTo(s0, { zoom: ZGO, pitch: 50, range: v ? Math.max(80, Math.min(size * 1.1, need)) : undefined });
+        else map.setView(s0, ZGO, { animate: true });
+        for (let n = 0; n < 40 && othersRunning(); n++) await new Promise((r) => setTimeout(r, 250));      // a dying dinosaur scene still counts as running for a few seconds
+        if (my !== goSeq || act || activating) return;
+        startRace(tr);
+    } catch (e) { console.debug(e); }
 }
 function status() {
     if (!isOpen()) return; trackList(); let t = note;
-    if (!t) { if (act) t = (act.tr.name || 'Track') + ': ' + (race.over ? 'finished, cars parked until you leave the view' : race.t < 0 ? 'on the grid' : 'racing'); else if (tracks.length && P.on && othersRunning()) t = 'Waiting: another egg is running'; else if (tracks.length) t = tracks.length + ' race track' + (tracks.length > 1 ? 's' : '') + (srcName ? ' from ' + srcName : '') + (P.on ? '. Zoom in on one to start a race.' : '. Switched off.'); else t = 'No race tracks yet. Load an .osm.pbf file.'; }
+    if (!t) { if (act) t = (act.tr.name || 'Track') + ': ' + (race.over ? 'finished, cars parked until you leave the view' : race.t < 0 ? 'on the grid' : 'racing'); else if (tracks.length && P.on && othersRunning()) t = 'Waiting: another egg is running'; else if (tracks.length) t = tracks.length + ' race track' + (tracks.length > 1 ? 's' : '') + (srcName ? ' from ' + srcName : '') + '. Pick one to race on it.'; else t = 'No race tracks yet. Press Load .osm.pbf\u2026 and choose your Tasmania file.'; }
     $('td-status').textContent = t;
 }
-function zoomNote() { if (E3()) { const v = E3().view(), d = mppAtZoom(map.getCenter().lat, P.zoom) * v.viewH / (2 * Math.tan(v.FOV * D2R / 2)); $('td-zoom-val').textContent = P.zoom; $('td-zoom-note').textContent = 'In 3D the race starts when the camera is within about ' + Math.round(d) + ' m of a track (' + mppAtZoom(map.getCenter().lat, P.zoom).toFixed(2) + ' m per pixel). Pick a track below to fly there.'; return; } const lat = map.getCenter().lat, m = mppAtZoom(lat, P.zoom); $('td-zoom-val').textContent = P.zoom; $('td-zoom-note').textContent = 'About ' + m.toFixed(2) + ' m per pixel here, so a car is ' + (CAR_LEN / m).toFixed(1) + ' px long. The race stops about 0.3 of a zoom level below this.'; }
-function syncUI() { $('td-on').checked = P.on; $('td-zoom').value = P.zoom; $('td-laps').value = String(P.laps); $('td-inc').value = String(P.inc); $('td-asphalt').checked = P.asphalt; $('td-walls').checked = P.walls; zoomNote(); }
-function open() { if (isOpen()) return; opener = document.activeElement; syncUI(); if (AEH.closeEditorPanel) { try { AEH.closeEditorPanel(); } catch (e) {} } panel.classList.add('open'); if (AEH.syncDock) AEH.syncDock(); status(); clearInterval(ticker); ticker = setInterval(() => { status(); zoomNote(); }, 1000); try { $('td-on').focus({ preventScroll: true }); } catch (e) {} }
+function syncUI() { $('td-laps').value = String(P.laps); $('td-inc').value = String(P.inc); $('td-asphalt').checked = P.asphalt; $('td-walls').checked = P.walls; }
+function open() { if (isOpen()) return; opener = document.activeElement; syncUI(); if (AEH.closeEditorPanel) { try { AEH.closeEditorPanel(); } catch (e) {} } panel.classList.add('open'); if (AEH.syncDock) AEH.syncDock(); status(); clearInterval(ticker); ticker = setInterval(status, 1000); }
 function close() { if (!isOpen()) return; panel.classList.remove('open'); if (AEH.syncDock) AEH.syncDock(); clearInterval(ticker); if (opener && opener.focus && document.contains(opener)) { try { opener.focus(); } catch (e) {} } opener = null; }
 const toggle = () => (isOpen() ? close() : open());
 panel.querySelector('.td-x').addEventListener('click', close);
-$('td-on').addEventListener('change', e => { P.on = e.target.checked; store.set('on', P.on); if (!P.on) stopRace(); status(); });
-$('td-zoom').addEventListener('input', e => { P.zoom = +e.target.value; store.set('zoom', P.zoom); zoomNote(); });
 $('td-laps').addEventListener('change', e => { P.laps = +e.target.value; store.set('laps', P.laps); });
 $('td-inc').addEventListener('change', e => { P.inc = +e.target.value; store.set('inc', P.inc); });
 $('td-asphalt').addEventListener('change', e => { P.asphalt = e.target.checked; store.set('asphalt', P.asphalt); if (asphaltG) asphaltG.visible = P.asphalt; });
@@ -1100,5 +1115,16 @@ window.TrackDayEgg = {
     },
     debug: { advance(sec) { if (!act) return; for (let t = 0; t < sec; t += 1 / 60) { race.t += 1 / 60; if (race.t > 0 && (!race.over || cars.some(c => c.mode === 'fin' && c.v > .05))) sim(1 / 60); } cars.forEach(c => place(c, 0)); }, prefs: P, tracks: () => tracks, setTracks, active: () => act, cars: () => cars, race: () => race, S: () => S, look, monitor, mppAtZoom, startRace, stopRace, scene2: () => scene2 }
 };
-restoreTracks();
+const restoredP = restoreTracks();
+// launch: used by the Easter eggs list / button / hotkey. Opens the panel and flies to the track nearest the view; the race starts when the track is close enough.
+async function launch() {
+    open();
+    const LD = AEH.loading; if (LD) LD.begin('Track Day race', 'Reading saved race tracks\u2026');
+    try { await restoredP; } catch (e) {} finally { if (LD) LD.end(); }
+    if (!tracks.length) { note = 'No race tracks yet. Press Load .osm.pbf\u2026 and choose your Tasmania file; the tracks are remembered after that.'; status(); showToast('Track Day needs race tracks from your .osm.pbf: press Load .osm.pbf\u2026 in the panel', 'fa-flag-checkered', { duration: 6000 }); return false; }
+    const o = E3(), c = o && window.Earth3D.cam ? window.Earth3D.cam.get() : map.getCenter(), lat = c.lat, lng = c.lng !== undefined ? c.lng : c.lon;
+    let best = null, bd = 1e18; for (const tr of tracks) { const d = map.distance([lat, lng], [tr.lat, tr.lon]); if (d < bd) { bd = d; best = tr; } }
+    note = ''; goTrack(best); showToast('Heading to ' + (best.name || 'the nearest race track'), 'fa-flag-checkered'); return true;
+}
+window.TrackDayEgg.launch = launch; window.TrackDayEgg.goTrack = goTrack;
 })();

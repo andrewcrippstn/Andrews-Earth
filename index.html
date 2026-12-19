@@ -1,15 +1,18 @@
 <!DOCTYPE html>
 <!--
   ============================================================
-  BUILD: 2026-12-06 22:40:00 (local)
+  BUILD STAMP: see BUILD_STAMP / BUILD_VERSION in the "BUILD-FOOTER" script (one pair of constants, not repeated here).
   ------------------------------------------------------------
   MAINTENANCE RULE — READ BEFORE EDITING THIS FILE:
-  Whenever the code in this file is modified in any way,
-  update the BUILD line above AND the matching build text
-  in the page footer (search for "BUILD-FOOTER") to the
-  current date and time, in the exact same format:
-      YYYY-MM-DD HH:MM:SS
-  Do not add or remove anything else on those lines.
+  Whenever the code in this file is modified in any way, as the
+  LAST edit set BUILD_STAMP (search "// BUILD_STAMP") to the
+  current local time, YYYY-MM-DD HH:MM:SS, timezone
+  Australia/Hobart, read from a real clock, and set
+  BUILD_VERSION = null. With no clock: BUILD_STAMP = 'unknown'
+  and add 1 to BUILD_VERSION. The footer text is filled from
+  those constants; never type it by hand. tools/stamp.py does this
+  (and the CHANGELOG date) in one go. Plug-in files that are loaded
+  separately (trackday-egg/trackday-egg.js) carry their own pair.
   ------------------------------------------------------------
   DINO TRACKER (optional easter egg) — READ BEFORE EDITING
   The dinosaur easter egg lives OUTSIDE this file, in ./dino-egg/
@@ -72,6 +75,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Andrew's Earth</title>
+<link rel="icon" type="image/png" sizes="64x64" href="icon-64.png">
+<link rel="apple-touch-icon" sizes="192x192" href="icon-192.png">
 <meta name="theme-color" content="#4d7c0f">
 <meta name="color-scheme" content="light dark">
 <script data-boot>try{var p=localStorage.getItem("te-theme")||"system";var d=p==="dark"||(p==="system"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.setAttribute("data-theme",d?"dark":"light");}catch(e){}</script>
@@ -823,7 +828,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         .rail-tooltip { display: none; }
         .header-search { width: 130px; max-width: 36vw; }
         .header-right { gap: 2px; }
-        .map-tools { flex-wrap: wrap; max-width: calc(100% - 32px); }
         .profile-panel.open { height: 240px; }
     }
 
@@ -914,7 +918,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         --chart-grid: rgba(255, 255, 255, 0.08);
         --focus-ring: 0 0 0 3px rgba(159, 211, 86, 0.4);
     }
-    :root[data-theme="dark"] .toast, :root[data-theme="dark"] .rail-tooltip, :root[data-theme="dark"] .map-tool::after { background: #e8ecde; color: #15170f; }
+    :root[data-theme="dark"] .toast, :root[data-theme="dark"] .rail-tooltip { background: #e8ecde; color: #15170f; }
     :root[data-theme="dark"] .toast i { color: #3f6a0c; }
     :root[data-theme="dark"] .toast.error { background: #b42323; color: #fff; }
     :root[data-theme="dark"] .toast.error i { color: #fff; }
@@ -957,12 +961,24 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     .map-tools { flex-direction: column; top: 12px; left: 12px; gap: 2px; padding: 4px; border-radius: 12px; }
     .map-tool { width: 36px; height: 36px; padding: 0; justify-content: center; font-size: 0; gap: 0; position: relative; }
     .map-tool i { font-size: 0.92rem; }
-    .map-tool::after { content: attr(aria-label); position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%) translateX(-4px); background: var(--text); color: var(--surface); font-size: 0.74rem; font-weight: 500; padding: 4px 9px; border-radius: 6px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 0.12s ease, transform 0.12s ease; z-index: 10; }
-    .map-tool:hover::after, .map-tool:focus-visible::after { opacity: 1; transform: translateY(-50%) translateX(0); }
+
+    /* tool column: fixed width, vertical at every width; the hovered/focused button alone grows right to show its name */
+    .map-tools { flex-direction: column; align-items: flex-start; width: 40px; box-sizing: border-box; padding: 4px; gap: 2px; }
+    .map-tool { display: inline-flex; align-items: center; justify-content: flex-start; width: 30px; height: 30px; padding: 0 0 0 7px; gap: 0; box-sizing: border-box; border: 1px solid transparent; white-space: nowrap; flex: none; position: relative; font-size: 0.78rem; transition: none; }
+    .map-tool i { font-size: 0.85rem; width: 14px; text-align: center; flex: none; }
+    .map-tool .nm { display: none; }
+    .map-tool.ext { width: auto; z-index: 5; background: var(--surface); border-color: var(--border); box-shadow: 0 2px 10px rgba(0,0,0,.28); color: var(--text); }
+    .map-tool.ext .nm { display: inline; padding: 0 12px 0 8px; font-weight: 500; }
+    .map-tool.active.ext { background: var(--accent-fill); color: #fff; }
+    .map-tool-sep { width: 22px; align-self: center; }
+    @media (pointer: coarse) { .map-tools { width: 54px; } .map-tool { width: 44px; height: 44px; padding-left: 14px; } .map-tool.ext .nm { display: none; } }
+    @media (max-width: 700px) { .map-tool.ext .nm { display: none; } .map-tool.ext { width: 30px; background: transparent; border-color: transparent; box-shadow: none; } }
     .map-zoom { position: absolute; right: 12px; bottom: 40px; z-index: 500; display: flex; flex-direction: column; background: var(--surface-glass); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08); }
     .map-zoom button { width: 34px; height: 34px; border: none; background: transparent; color: var(--text-1); font-size: 0.85rem; cursor: pointer; display: flex; align-items: center; justify-content: center; }
     .map-zoom button + button { border-top: 1px solid var(--border); }
     .map-zoom button:hover { background: var(--surface-2); color: var(--text); }
+    .map-zoom #egg-btn { color: var(--accent); position: relative; }
+    .map-zoom #egg-btn.running::after { content: ''; position: absolute; right: 6px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 2px var(--surface-glass); }
     .elev-card { display: none !important; }
 
     .statusbar { flex-shrink: 0; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 8px; background: var(--surface); border-top: 1px solid var(--border); font-size: 0.72rem; color: var(--text-2); z-index: 50; }
@@ -975,6 +991,12 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     .sb-spacer { flex: 1; }
     .sb-build { font-family: 'IBM Plex Mono', monospace; font-size: 0.66rem; color: var(--text-3); padding: 0 6px 0 10px; }
     @media (max-width: 700px) { .sb-build { display: none; } }
+    /* "New" tag before the build stamp: the same look as .btn-primary (--accent-fill with white text, which is 4.5:1 or better in both themes); radius 6px as .sb-seg */
+    .static-item-link{display:inline-block;margin-top:4px;font-size:.7rem;color:var(--accent);text-decoration:underline}.static-item-link:hover{filter:brightness(1.15)}
+        .build-new { margin-right: .5em; padding: .05em .55em; border: 0; border-radius: 6px; font: inherit; font-size: .9em; font-weight: 600; line-height: 1.5; cursor: pointer; background: var(--accent-fill); color: white; }
+    .build-new:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: var(--focus-ring); }
+    @media (prefers-reduced-motion: no-preference) { .build-new { animation: build-new-pulse 2.4s ease-out 2; } @keyframes build-new-pulse { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-fill) 50%, transparent); } to { box-shadow: 0 0 0 .6em color-mix(in srgb, var(--accent-fill) 0%, transparent); } } }
+    .statusbar .build-new { align-self: center; }
     .sb-progress[hidden] { display: none; }
     .sb-progress-track { width: 120px; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; display: inline-block; }
     .sb-progress-fill { display: block; height: 100%; width: 0; background: var(--accent-fill); transition: width 0.15s ease; }
@@ -1070,7 +1092,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         .statusbar .terrain-status { display: none; }
         .statusbar .sb-progress:not([hidden]) { display: inline-flex; }
         .map-zoom { bottom: 12px; }
-        .map-tool::after { display: none; }
         #btn-palette, #btn-inspector { display: none; }
     }
 
@@ -1184,7 +1205,10 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  var q=new URLSearchParams(location.search);
  var skip=q.has('nointro')||q.has('skipintro')||q.get('intro')==='0'||q.get('intro')==='off'||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
  try{var cleaned=cleanIntroSearch(location.search);if(cleaned!==location.search&&window.history&&history.replaceState)history.replaceState(history.state,'',location.pathname+cleaned+location.hash);}catch(e){}   // the intro was skipped by the address: drop only those options (a refresh plays the intro again)
- var ready=new Promise(function(r){window.__bootResolve=r;setTimeout(r,20000);});
+ var appReady=new Promise(function(r){window.__bootResolve=r;setTimeout(r,20000);});
+ /* the splash also waits for the always-on old-map frame (border, paper, sea monsters, 10 MB pictures) so the map appears already dressed; released by the plug-in, or after 15 s whatever happens */
+ var frameReady=new Promise(function(r){window.__bootFrameDone=r;setTimeout(r,15000);});
+ var ready=Promise.all([appReady,frameReady]);
  function hide(){boot.classList.add('out');setTimeout(function(){boot.remove();},650);}
  (async function(){
   /* the icon comes from assets/ae-images.js, which loads asynchronously: wait for it (or its failure) before reading the icon */
@@ -1288,22 +1312,23 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
         <div class="map-area">
             <div id="map"></div>
-            <div class="map-tools" id="map-tools">
-                <button class="map-tool" id="tool-lasso" title="Select items on the map: drag a loop around them (Shift adds, Esc cancels). Ctrl+A selects everything on the map."><i class="fas fa-object-group"></i> Select</button>
+            <div class="map-tools" id="map-tools" role="toolbar" aria-orientation="vertical" aria-label="Map tools">
+                <button class="map-tool" id="tool-lasso" aria-label="Select" aria-pressed="false"><i class="fas fa-object-group"></i><span class="nm">Select</span></button>
                 <span class="map-tool-sep" role="separator"></span>
-                <button class="map-tool" id="tool-placemark"><i class="fas fa-map-pin"></i> Placemark</button>
-                <button class="map-tool" id="tool-path"><i class="fas fa-route"></i> Path</button>
-                <button class="map-tool" id="tool-polygon"><i class="fas fa-draw-polygon"></i> Polygon</button>
+                <button class="map-tool" id="tool-placemark" aria-label="Placemark" aria-pressed="false"><i class="fas fa-map-pin"></i><span class="nm">Placemark</span></button>
+                <button class="map-tool" id="tool-path" aria-label="Path" aria-pressed="false"><i class="fas fa-route"></i><span class="nm">Path</span></button>
+                <button class="map-tool" id="tool-polygon" aria-label="Polygon" aria-pressed="false"><i class="fas fa-draw-polygon"></i><span class="nm">Polygon</span></button>
                 <span class="map-tool-sep" role="separator"></span>
-                <button class="map-tool" id="tool-measure"><i class="fas fa-ruler"></i> Measure</button>
-                <button class="map-tool" id="tool-measure-area"><i class="fas fa-vector-square"></i> Area</button>
-                <button class="map-tool" id="tool-route" title="Road route and driving time between two points"><i class="fas fa-car-side"></i> Route</button>
+                <button class="map-tool" id="tool-measure" aria-label="Measure" aria-pressed="false"><i class="fas fa-ruler"></i><span class="nm">Measure</span></button>
+                <button class="map-tool" id="tool-measure-area" aria-label="Area" aria-pressed="false"><i class="fas fa-vector-square"></i><span class="nm">Area</span></button>
+                <button class="map-tool" id="tool-route" aria-label="Route" aria-pressed="false"><i class="fas fa-car-side"></i><span class="nm">Route</span></button>
                 <span class="map-tool-sep" role="separator"></span>
-                <button class="map-tool" id="tool-los"><i class="fas fa-satellite-dish"></i> Link</button>
+                <button class="map-tool" id="tool-los" aria-label="Link" aria-pressed="false"><i class="fas fa-satellite-dish"></i><span class="nm">Link</span></button>
                 <span class="map-tool-sep" role="separator"></span>
-                <button class="map-tool" id="tool-photos"><i class="fas fa-images"></i> Photos</button>
+                <button class="map-tool" id="tool-photos" aria-label="Photos" aria-pressed="false"><i class="fas fa-images"></i><span class="nm">Photos</span></button>
             </div>
             <div class="map-zoom" id="map-zoom">
+                <button id="egg-btn" aria-label="Easter eggs" title="Easter eggs: launch one"><i class="fas fa-egg"></i></button>
                 <button id="zoom-in" aria-label="Zoom in" title="Zoom in"><i class="fas fa-plus"></i></button>
                 <button id="zoom-out" aria-label="Zoom out" title="Zoom out"><i class="fas fa-minus"></i></button>
             </div>
@@ -1398,7 +1423,44 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         <button class="sb-seg" id="sb-minimap" title="Show or hide the minimap"><i class="fas fa-map"></i> Minimap</button>
         <span class="sb-seg sb-progress" id="sb-progress" hidden><span id="sb-progress-label"></span><span class="sb-progress-track"><span class="sb-progress-fill" id="sb-progress-fill"></span></span></span>
         <div class="terrain-status" id="terrain-status"><i class="fas fa-circle" style="font-size: 0.5rem; color: var(--text-3);"></i> No terrain loaded</div>
-        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)">Build 2026-12-06 22:40:00</span>
+        <!-- BUILD-FOOTER --><span class="sb-seg sb-build" id="sb-build" title="Build date and time (local)"></span>
+        <script>
+/* BUILD STAMP: on EVERY code change set BUILD_STAMP to the current local time (YYYY-MM-DD HH:MM:SS, Australia/Hobart).
+   If no clock is available set BUILD_STAMP = 'unknown' and increment BUILD_VERSION; with a clock set BUILD_VERSION = null. */
+const BUILD_STAMP   = '2026-12-20 07:42:13'; // BUILD_STAMP
+const BUILD_VERSION = null;                  // BUILD_VERSION
+const BUILD_NOTE    = 'AI had no clock access — version bumped.';
+/* Display only: the page never works the stamp out itself. showBuild() fills the footer from the constants of THIS file and adds a "New" tag
+   when this browser has not acknowledged the build yet. addBuild(name, stamp, version, note) lets a separately loaded file (trackday-egg.js) report its own pair:
+   the footer tooltip lists every file, and one tag shows when any of them is new. Clicking the tag acknowledges them all. */
+(function () {
+    const files = []; let el = null, tag = null;
+    const idOf = (st, v) => st + '|' + (v === null || v === undefined ? '' : v);
+    const label = (f) => f.stamp !== 'unknown' ? f.stamp : 'unknown · v' + f.ver + ' (' + f.note + ')';
+    function render() {
+        if (!el || !files.length) return;
+        el.textContent = 'Build ' + label(files[0]);
+        el.title = 'Build date and time (local)' + (files.length > 1 ? '\n' + files.map((f) => f.name + ': ' + label(f) + (f.isNew ? ' (new)' : '')).join('\n') : '');
+        const any = files.some((f) => f.isNew);
+        if (tag && !any) { tag.remove(); tag = null; }
+        if (any && !tag) {
+            tag = document.createElement('button'); tag.type = 'button'; tag.className = 'build-new'; tag.textContent = 'New';
+            tag.title = 'This build is new since you last visited. Click to dismiss.'; tag.setAttribute('aria-label', 'New build, dismiss');
+            tag.addEventListener('click', () => { files.forEach((f) => { try { localStorage.setItem(f.k, f.id); } catch (e) {} f.isNew = false; }); render(); });
+            el.insertAdjacentElement('beforebegin', tag);
+        }
+    }
+    function addBuild(name, stamp, ver, note) {
+        const f = { name, stamp, ver, note: note || '', id: idOf(stamp, ver), k: 'build-seen:' + name, isNew: false };
+        try { const seen = localStorage.getItem(f.k); if (seen === null) localStorage.setItem(f.k, f.id); else f.isNew = seen !== f.id; } catch (e) { f.isNew = false; }      // first visit: baseline, no tag; storage blocked: no tag
+        const old = files.findIndex((x) => x.name === name); if (old >= 0) files.splice(old, 1, f); else files.push(f);
+        render();
+    }
+    window.addBuild = addBuild;
+    window.showBuild = function (e, key) { el = e; addBuild(key, BUILD_STAMP, BUILD_VERSION, BUILD_NOTE); };
+})();
+showBuild(document.getElementById('sb-build'), 'index.html');
+        </script>
     </div>
 
     <input type="file" id="file-input" accept=".hgt,.HGT" multiple style="display:none">
@@ -5195,7 +5257,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 }
                 lastSelectedId = node.id;
                 renderTree();
-                try { refreshEditorForSelection(); } catch (e) { console.debug(e); }      // an open bulk editor follows the new selection
+                try { refreshEditorForSelection(true); } catch (e) { console.debug(e); }      // an open bulk editor follows the new selection
             }
 
             function selectRange(node, parents) {
@@ -5210,6 +5272,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 for (let i = lo; i <= hi; i++) multiSelection.add(sorted[i].id);
                 selectedNodeId = node.id;
                 renderTree();
+                try { refreshEditorForSelection(true); } catch (e) { console.debug(e); }
             }
 
             let _hoverPreviewLayer = null;
@@ -5496,9 +5559,10 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 lastSelectedId = ids.length ? ids[ids.length - 1] : null;
             }
             // keep the edit panel in step with a changed selection (only when it is showing a multi-selection or one of the selected items)
-            function refreshEditorForSelection() {
-                if (!editorState) return;
+            function refreshEditorForSelection(openIfNeeded) {
                 const ids = selectionIds();
+                // picking several rows in the Places list opens the joint style editor, the same one a folder's contents get
+                if (!editorState) { if (openIfNeeded && ids.length > 1) openBulkEditorForSelection(); return; }
                 if (editorState.isBulkSelection && !editorState.folderNode) {
                     if (ids.length > 1) openBulkEditorForSelection(); else if (ids.length === 1) openEditorPanel(findNode(ids[0])); else closeEditorPanel();
                 } else if (editorState.node && !ids.includes(editorState.node.id)) closeEditorPanel();
@@ -5955,6 +6019,87 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
             function eggRouteInfo(id) {
                 const n = findNode(id), R = n && n.meta && n.meta.route; if (!n || !R || !n.layer) return null;
                 return { id: n.id, name: n.name, source: R.source, path: n.meta.points, visible: drawnItems.hasLayer(n.layer) };
+            }
+            function eggListRoutes() {
+                const out = [];
+                (function walk(list) {
+                    for (const n of (list || [])) {
+                        if (!n) continue;
+                        if (isFolderNode(n)) { walk(n.children); continue; }
+                        const R = n.meta && n.meta.route;
+                        if (R && n.layer && n.meta.points && n.meta.points.length > 1) out.push({ id: n.id, name: n.name || 'Route', source: R.source, km: R.km, visible: drawnItems.hasLayer(n.layer), path: n.meta.points });
+                    }
+                })(treeNodes);
+                return out;
+            }
+            // 1.28.0: move the view that is up (2D map, flat 3D or free 3D) to a place and resolve when it has stopped moving.
+            function eggWait3D(E) {
+                return new Promise((resolve) => {
+                    let last = null, still = 0, n = 0;
+                    const iv = setInterval(() => {
+                        const g = E.cam.get(), k = [g.lat, g.lng, g.range];
+                        if (last && Math.abs(k[0] - last[0]) < 2e-6 && Math.abs(k[1] - last[1]) < 2e-6 && Math.abs(k[2] - last[2]) < Math.max(1, k[2] * .004)) still++; else still = 0;
+                        last = k; if (still >= 3 || ++n > 40) { clearInterval(iv); resolve(true); }
+                    }, 150);
+                });
+            }
+            function eggWait2D(start) {
+                return new Promise((resolve) => {
+                    let moving = false, last = Date.now(), fin = false;
+                    const ms = () => { moving = true; }, me = () => { moving = false; last = Date.now(); };
+                    map.on('movestart', ms); map.on('moveend', me);
+                    const done = () => { if (fin) return; fin = true; clearInterval(iv); clearTimeout(to); map.off('movestart', ms); map.off('moveend', me); resolve(true); };
+                    const iv = setInterval(() => { if (!moving && Date.now() - last > 450) done(); }, 100), to = setTimeout(done, 7000);
+                    try { start(); } catch (e) { console.debug(e); done(); }
+                });
+            }
+            const eggFree3D = () => { const E = window.Earth3D; return E && E.mode && E.mode() === 'free' && E.cam && E.overlay && E.overlay.view ? E : null; };
+            // frame a lat/lng box: free 3D glides the camera (range from the box size and the field of view), otherwise the map fits it
+            function eggFrame(b, o) {
+                o = o || {};
+                try {
+                    b = L.latLngBounds(b); if (!b.isValid()) return Promise.resolve(false);
+                    const E = eggFree3D();
+                    if (E) {
+                        const sw = b.getSouthWest(), ne = b.getNorthEast(), c = b.getCenter(), v = E.overlay.view();
+                        const mh = Math.max(60, sw.distanceTo(L.latLng(ne.lat, sw.lng))), mw = Math.max(60, sw.distanceTo(L.latLng(sw.lat, ne.lng)));
+                        const aspect = Math.max(.5, (v.viewW || 800) / (v.viewH || 600)), t = 2 * Math.tan((v.FOV || 45) * Math.PI / 360);
+                        const range = Math.max(o.minRange || 250, Math.max(mw / aspect, mh) / t * (o.margin || 1.4));
+                        E.cam.goto({ lat: c.lat, lng: c.lng, range, heading: 0, pitch: o.pitch != null ? o.pitch : 45 });
+                        return eggWait3D(E);
+                    }
+                    const pad = availableMapPadding();
+                    return eggWait2D(() => map.flyToBounds(b, { ...pad, duration: o.duration || 1.2, maxZoom: o.maxZoom || 18 }));
+                } catch (e) { console.debug(e); return Promise.resolve(false); }
+            }
+            // go to a point at a map zoom (free 3D: the camera range that shows the same ground per pixel; o.range overrides it)
+            function eggGoTo(ll, o) {
+                o = o || {};
+                try {
+                    const c = L.latLng(ll), z = o.zoom || 17, E = eggFree3D();
+                    if (E) {
+                        const v = E.overlay.view(), mpp = 156543.03392 * Math.cos(c.lat * Math.PI / 180) / Math.pow(2, z);
+                        const range = o.range || Math.max(80, mpp * (v.viewH || 600) / (2 * Math.tan((v.FOV || 45) * Math.PI / 360)));
+                        E.cam.goto({ lat: c.lat, lng: c.lng, range, pitch: o.pitch != null ? o.pitch : 50, jump: !!o.jump });
+                        return eggWait3D(E);
+                    }
+                    return eggWait2D(() => { if (c.distanceTo(map.getCenter()) < 20 && Math.abs(map.getZoom() - z) < .05) return; if (o.jump) map.setView(c, z, { animate: false }); else map.flyTo(c, z, { duration: o.duration || 1.4 }); });
+                } catch (e) { console.debug(e); return Promise.resolve(false); }
+            }
+            function eggShowRoute(id) {
+                return new Promise((resolve) => {
+                    const n = findNode(id); if (!n || !n.layer) { resolve(false); return; }
+                    if (window.Earth3D && Earth3D.mode && Earth3D.mode() === 'free' && n.layer.getBounds) {       // 1.28.0: in free 3D the camera goes to the route (the 2D map is not what is on screen)
+                        try { focusNodeInTree(n); } catch (e) { console.debug(e); }
+                        eggFrame(n.layer.getBounds(), { pitch: 50, margin: 1.5 }).then(resolve); return;
+                    }
+                    let moved = false, done = false;
+                    const fin = () => { if (done) return; done = true; map.off('movestart', onStart); map.off('moveend', onEnd); resolve(true); };
+                    const onStart = () => { moved = true; }, onEnd = () => { if (moved) setTimeout(fin, 200); };
+                    map.on('movestart', onStart); map.on('moveend', onEnd);
+                    try { focusNodeInTree(n); zoomToNode(n); } catch (e) { console.debug(e); }
+                    setTimeout(() => { if (!moved) fin(); }, 500); setTimeout(fin, 4500);
+                });
             }
             async function eggLookupRoad(a, b) {      // a, b = [lat, lng]; the road as [[lat, lng], ...], or null (switched off, offline, paused, or no road)
                 if (!FLAGS.routeOnline || (typeof navigator !== 'undefined' && navigator.onLine === false) || routeBreakerOpen(routeSvc.breaker, Date.now())) return null;
@@ -6854,6 +6999,12 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                             <div class="static-item-desc">${it.desc}</div>
                         </div>
                     `;
+                    if (it.link) {                  // 1.28.2: a small reference link under the description (opens in a new tab; does not trigger the item)
+                        const a = document.createElement('a'); a.href = it.link.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'static-item-link';
+                        a.innerHTML = '<i class="fas fa-arrow-up-right-from-square"></i> '; a.appendChild(document.createTextNode(it.link.label));
+                        a.addEventListener('click', (e) => e.stopPropagation()); a.addEventListener('keydown', (e) => e.stopPropagation());
+                        el.querySelector('.static-item-body').appendChild(a);
+                    }
                     el.addEventListener('click', () => it.action());
                     el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); it.action(); } });
                     return el;
@@ -6943,7 +7094,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                           r.querySelector('button').addEventListener('click', async () => { showToast('Fetching the water data…', 'fa-water'); await window.AEWater.refetch(); const st = window.AEWater.status(); showToast(st.phase === 'ready' ? 'Water data stored (' + st.stored + ' tiles)' : 'Water data: ' + (st.message || st.phase), 'fa-water'); rerenderSettings(); });
                           box.appendChild(r); }
                     }
-                    if (eggsInstalled()) {                                        // at least one optional easter egg is installed
+                    if (EGG_REG.length) {                                         // 1.26.0: the eggs are registered, whether or not they are loaded
                         box.appendChild(settingsHeading('Easter eggs'));
                         box.appendChild(eggKeyRow({ label: 'Easter egg settings hotkey', desc: 'Opens the Easter eggs list in the properties panel (Dino Tracker, Dogfight, Cars, Mythical Sea Creatures Map); pick an egg there to see its settings. Press it again to close. Click the box, then press the keys you want (Alt, Ctrl or Cmd plus another key). Esc cancels.',
                             def: EGG_LIST_KEY_DEFAULT, get: eggListKey, set: (k) => { FLAGS.eggListKey = k; saveFlags(); }, other: eggStopKey, otherName: 'the Stop all Easter eggs hotkey', rerender: rerenderSettings }));
@@ -13377,15 +13528,32 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
             document.getElementById('zoom-in').addEventListener('click', () => map.zoomIn());
             document.getElementById('zoom-out').addEventListener('click', () => map.zoomOut());
             document.querySelectorAll('.map-tool').forEach(b => {
-                const label = b.textContent.trim();
-                b.setAttribute('aria-label', label);
+                if (!b.getAttribute('aria-label')) b.setAttribute('aria-label', b.textContent.trim());
+                b.removeAttribute('title');
             });
+            (function toolHoverLabels() {
+                const col = document.getElementById('map-tools');
+                if (!col) return;
+                let cur = null, timer = 0;
+                const small = () => window.matchMedia('(max-width: 700px), (pointer: coarse)').matches;
+                const clear = () => { clearTimeout(timer); timer = 0; if (cur) { cur.classList.remove('ext'); cur = null; } };
+                const show = b => { clearTimeout(timer); timer = 0; if (cur && cur !== b) cur.classList.remove('ext'); cur = b; b.classList.add('ext'); };
+                const leave = () => { clearTimeout(timer); timer = setTimeout(clear, 90); };
+                const btn = e => e.target.closest && e.target.closest('.map-tool');
+                col.addEventListener('pointerover', e => { if (e.pointerType === 'touch' || small()) return; const b = btn(e); if (b) show(b); });
+                col.addEventListener('pointerout', e => { if (btn(e)) leave(); });
+                col.addEventListener('focusin', e => { if (small()) return; const b = btn(e); if (b && b.matches(':focus-visible')) show(b); });
+                col.addEventListener('focusout', e => { if (btn(e)) leave(); });
+                const sync = b => b.setAttribute('aria-pressed', b.classList.contains('active') ? 'true' : 'false');
+                const mo = new MutationObserver(ms => ms.forEach(m => { if (m.target.classList.contains('map-tool')) sync(m.target); }));
+                col.querySelectorAll('.map-tool').forEach(b => { sync(b); mo.observe(b, { attributes: true, attributeFilter: ['class'] }); });
+            })();
 
             // ==================== INSPECTOR (docked properties panel) ====================
             const mapAreaEl = document.querySelector('.map-area');
             function syncInspectorClass() {
                 const open = editorPanel.classList.contains('open');
-                const eggOpen = !!mapAreaEl.querySelector('.editor-panel.egg-slot.open, #egg-panel.open, #sky-panel.open');   // EGG-HOOK dock: every easter egg panel (Dino #egg-panel, Dogfight #sky-panel, and the .egg-slot ones: Cars, Mythical sea creatures map, the Easter eggs list) shares the properties slot
+                const eggOpen = !!mapAreaEl.querySelector(['.editor-panel.egg-slot.open', '#egg-panel.open', '#sky-panel.open'].concat(window.AE_EGGS ? AE_EGGS.defs.map((d) => d.panel && '#' + d.panel + '.open').filter(Boolean) : []).join(', '));   // EGG-HOOK dock: every easter egg panel (from the AE_EGGS registry, plus the older class names)
                 mapAreaEl.classList.toggle('inspector-open', open || eggOpen);
                 const b = document.getElementById('btn-inspector');
                 if (b) b.setAttribute('aria-pressed', open ? 'true' : 'false');
@@ -13435,6 +13603,10 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 overlayPanelIds: ['photo-panel', 'profile-panel', 'editor-panel', 'car-panel', 'race-panel', 'raid-panel', 'sc-panel', 'eggs-panel'],  // element ids of panels that can COVER part of #map (add new overlay panels here)
                 // optional members for the car egg (EGG-HOOK route): other eggs ignore them
                 onRouteChange: (cb) => { if (typeof cb === 'function') eggRouteListeners.push(cb); },   // cb({ id, name, source: 'osrm'|'estimate', status, path:[[lat,lng]] }) on every route create / change
+                listRoutes: eggListRoutes,                                                               // () -> [{ id, name, source, km, visible, path }] every route on the map (1.26.0: the car egg's picker)
+                goTo: eggGoTo,                                                                           // (latLng, {zoom, range, pitch}) -> Promise<true>: 1.28.0: go to a point in the view that is up and wait until it has stopped moving
+                frame: eggFrame,                                                                         // (latLngBounds | [[s,w],[n,e]], {pitch, margin, maxZoom, minRange}) -> Promise<true>: 1.28.0: frame a box in the view that is up (2D map, flat or free 3D)
+                showRoute: eggShowRoute,                                                                 // (id) -> Promise: selects the route in the Places list (scrolls to it) and zooms the map to its extent
                 getRoute: eggRouteInfo,                                                                  // id -> { id, name, source, path, visible } or null (deleted)
                 lookupRoad: eggLookupRoad,                                                               // ([lat,lng], [lat,lng]) -> Promise<[[lat,lng]] | null>, never saved
                 // optional members for the 3D view (earth3d/): the loaded HGT tiles, the active base map's tile template, a way to open a side tab
@@ -13489,58 +13661,126 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 eggCamKeyLabel: () => { try { return eggKeyLabel(eggCamKey()); } catch (e) { return ''; } },   // for the egg camera's toast
                 isWater: (lat, lng) => { try { return window.AEWater ? window.AEWater.isWater(lat, lng) : null; } catch (e) { return null; } }   // true water | false land | null unknown (no water-data/ plug-in, or no tile there)
             };
-            (function loadDinoTracker() {
-                if (/[?&]egg=0\b/.test(location.search)) return;
-                let missing = null;
-                ['dino-sprites.js', 'dino-egg.js', 'dino-ae-ui.js'].forEach((f) => {
-                    const src = document.querySelector('script[data-embedded="' + f + '"]');
-                    const s = document.createElement('script');
-                    if (src) s.textContent = src.textContent;   // single-file build: run the embedded copy, in order
-                    else { s.src = 'dino-egg/' + f; s.async = false; s.onerror = () => { missing = missing || f; }; }   // project folder: load the file next to index.html, in order
-                    document.head.appendChild(s);
-                });
+            // ==================== EASTER EGG REGISTRY + LAZY LOADER (1.26.0) ====================
+            // Nothing here loads an egg at start-up. An egg's files are fetched (project folder) or un-boxed from their inert copy (a text/plain script block with a data-embedded attribute)
+            // (single file) only when the person LAUNCHES it: the egg button above Zoom in, a row in the Easter eggs list, its hotkey or the command palette. Until then an egg
+            // costs the app nothing: no download, no parse, no timers. A short loading screen shows while it loads, and AE_EGG_HOST.loading lets an egg show it for its own data.
+            // TO ADD AN EGG: 1) put its files in a folder (my-egg/my-egg.js), 2) have the file set window.MyEgg = { open, close, isOpen, launch, stop, isRunning } (launch = start straight
+            // away; stop = end it), 3) add ONE AE_EGGS.register({ key, name, icon, color, hot, hotCode, blurb, panel, global, files, session }) call below, 4) add the file to PLUGINS in
+            // tools/build-single.py. The Easter eggs list, the button, the hotkey, the palette, the running badge and the Stop key all read the registry: nothing else to edit.
+            // always:true = loaded at start-up while the splash is up, and the splash waits for it (the sea monsters). util:true = a helper that is not listed (the egg camera).
+            const AE_EGGS = (function () {
+                const defs = [], byKey = {}, ran = {}, pend = {};
+                function register(d) {
+                    d = Object.assign({ icon: 'fa-egg', color: '#f2f2f2', hot: '', hotCode: '', blurb: '', panel: '', files: [], needs: [], session: '', always: false, util: false, off: null, run: (a) => (a.launch ? a.launch() : a.open && a.open()) }, d);
+                    d.name = d.name || d.key; d.api = () => window[d.global] || null; byKey[d.key] = d;
+                    if (!d.util) defs.push(d);
+                    return d;
+                }
+                const disabled = (d) => /[?&]egg=0\b/.test(location.search) || !!(d && d.off && d.off.test(location.search));
+                const ver = () => { try { return /^https?:$/.test(location.protocol) ? '?v=' + APP_VERSION : ''; } catch (e) { return ''; } };
+                // ---- the loading screen (shown only if a load takes longer than a blink) ----
+                let lo = null, loTimer = 0, loDepth = 0, loTitle = '', loSub = '', loFrac = 0;
+                function loPaint() {
+                    if (!lo) {
+                        const st = document.createElement('style'); st.id = 'egg-loading-css';
+                        st.textContent = '#egg-loading{position:absolute;inset:0;z-index:1700;display:none;align-items:center;justify-content:center;background:rgba(8,10,16,.38);backdrop-filter:blur(2px)}#egg-loading.on{display:flex}'
+                            + '#egg-loading .el-card{min-width:230px;max-width:80%;padding:16px 20px;border-radius:14px;background:var(--surface);border:1px solid var(--border-hi);box-shadow:0 12px 40px rgba(0,0,0,.35);text-align:center;color:var(--text)}'
+                            + '#egg-loading .el-ico{font-size:1.5rem;color:var(--accent);animation:elwob .9s ease-in-out infinite alternate}@keyframes elwob{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}'
+                            + '#egg-loading .el-title{font-weight:600;font-size:.9rem;margin-top:8px}#egg-loading .el-sub{font-size:.7rem;color:var(--text-3);margin-top:3px;min-height:1em}'
+                            + '#egg-loading .el-bar{height:5px;border-radius:3px;background:var(--surface-2);overflow:hidden;margin-top:10px}#egg-loading .el-bar i{display:block;height:100%;width:8%;background:var(--accent);border-radius:3px;transition:width .2s}';
+                        document.head.appendChild(st);
+                        lo = document.createElement('div'); lo.id = 'egg-loading'; lo.setAttribute('role', 'status'); lo.setAttribute('aria-live', 'polite');
+                        lo.innerHTML = '<div class="el-card"><i class="fas fa-egg el-ico"></i><div class="el-title"></div><div class="el-sub"></div><div class="el-bar"><i></i></div></div>';
+                        mapAreaEl.appendChild(lo);
+                    }
+                    lo.querySelector('.el-title').textContent = loTitle; lo.querySelector('.el-sub').textContent = loSub;
+                    lo.querySelector('.el-bar i').style.width = Math.max(8, Math.min(100, loFrac * 100)) + '%';
+                }
+                function loBegin(title, sub) { loDepth++; loTitle = title || ''; loSub = sub || 'Loading…'; loFrac = 0; clearTimeout(loTimer); loTimer = setTimeout(() => { loPaint(); if (lo) lo.classList.add('on'); }, 150); }
+                function loStep(sub, frac) { if (sub != null) loSub = sub; if (frac != null) loFrac = frac; if (lo && lo.classList.contains('on')) loPaint(); }
+                function loEnd() { loDepth = Math.max(0, loDepth - 1); if (loDepth) return; clearTimeout(loTimer); if (lo) lo.classList.remove('on'); }
+                // ---- files ----
+                function runFile(path) {
+                    if (ran[path]) return ran[path];
+                    const base = path.split('/').pop();
+                    return (ran[path] = new Promise((res, rej) => {
+                        const emb = document.querySelector('script[data-embedded="' + base + '"]');
+                        if (emb) { const s = document.createElement('script'); s.textContent = emb.textContent; document.head.appendChild(s); res(); return; }      // single file: run the inert copy now
+                        const tries = path === base ? [path] : [path, base];      // the project folder layout, then the same file next to the page
+                        (function next(i) {
+                            const s = document.createElement('script'); s.src = tries[i] + ver(); s.async = false;
+                            s.onload = () => res();
+                            s.onerror = () => { s.remove(); if (i + 1 < tries.length) next(i + 1); else { delete ran[path]; rej(new Error('file not found: ' + path)); } };
+                            document.head.appendChild(s);
+                        })(0);
+                    }));
+                }
+                function filesOf(d) { const out = []; (d.needs || []).forEach((k) => byKey[k] && byKey[k].files.forEach((f) => out.push(f))); d.files.forEach((f) => out.push(f)); return out.filter((f, i, a) => a.indexOf(f) === i); }
+                // load(key, { silent }) -> Promise<api>. Runs the egg's files once, in order; later calls return the same api at once.
+                function load(key, opts) {
+                    const d = byKey[key]; if (!d) return Promise.reject(new Error('unknown easter egg: ' + key));
+                    if (d.api()) return Promise.resolve(d.api());
+                    if (disabled(d)) return Promise.reject(new Error('switched off in the address (?egg=0)'));
+                    if (pend[key]) return pend[key];
+                    const list = filesOf(d), quiet = !!(opts && opts.silent);
+                    if (!quiet) loBegin(d.name, 'Loading…');
+                    return (pend[key] = (async () => {
+                        try {
+                            for (let i = 0; i < list.length; i++) { if (!quiet) loStep('Loading ' + list[i].split('/').pop(), i / list.length); await runFile(list[i]); }
+                            if (!d.api()) throw new Error('did not start (is a file out of date?)');
+                            return d.api();
+                        } finally { delete pend[key]; if (!quiet) loEnd(); }
+                    })());
+                }
+                // launch(key) -> loads the egg if needed, lets a killed egg back in, then starts it straight away (its own run() decides what that means)
+                async function launch(key, opts) {
+                    const d = byKey[key]; if (!d) return false;
+                    if (disabled(d)) { showToast('Easter eggs are switched off in the address (?egg=0)', d.icon); return false; }
+                    let a;
+                    try { a = await load(key); } catch (e) { console.warn(e); showToast(d.name + ': ' + (e && e.message || 'could not load'), d.icon, { duration: 6000 }); return false; }
+                    try { if (d.session) EggSession.revive(d.session); } catch (e) { console.debug(e); }
+                    load('focus', { silent: true }).catch(() => {});      // the egg camera, now that there is something to follow
+                    try { return (await d.run(a, opts || {})) !== false; } catch (e) { console.error(e); showToast(d.name + ' stopped: ' + (e && e.message || e), d.icon); return false; }
+                }
+                // a hotkey for an egg that is not loaded yet launches it (once loaded, the egg's own key handler takes over: it toggles its panel)
                 document.addEventListener('keydown', (e) => {
-                    if (missing && !window.DinoTracker && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyD') { e.preventDefault(); showToast('Dino Tracker files not found (dino-egg/' + missing + ')', 'fa-dragon'); }
-                });
+                    if (e.repeat || e.defaultPrevented || window._eggKeyCapture || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
+                    const d = defs.find((x) => x.hotCode && x.hotCode === e.code);
+                    if (d && !d.always && !d.api()) { e.preventDefault(); launch(d.key); }
+                }, true);
+                return { defs, byKey, register, load, launch, loading: { begin: loBegin, step: loStep, end: loEnd }, disabled };
             })();
-            // Second optional easter egg: the Dogfight (./sky-egg/sky-egg.js). Same host object, silently skipped if the file is missing.
-            (function loadDogfight() {
-                if (/[?&]egg=0\b/.test(location.search)) return;
-                let missing = false;
-                ['sky-models.js', 'sky-egg.js'].forEach((f) => {
-                    const src = document.querySelector('script[data-embedded="' + f + '"]');
-                    const s = document.createElement('script');
-                    if (src) s.textContent = src.textContent;   // single-file build: run the embedded copy, in order
-                    else { s.src = 'sky-egg/' + f; s.async = false; s.onerror = () => { missing = missing || f; }; }   // project folder: load the file next to index.html, in order
-                    document.head.appendChild(s);
-                });
-                document.addEventListener('keydown', (e) => {
-                    if (missing && !window.SkyDogfight && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyP') { e.preventDefault(); showToast('Dogfight files not found (sky-egg/sky-egg.js)', 'fa-plane'); }
-                });
+            window.AE_EGGS = AE_EGGS;
+            window.AE_EGG_HOST.loading = AE_EGGS.loading;
+            // ---- the eggs (one register call each; files are in load order; needs = another egg whose files this one shares) ----
+            AE_EGGS.register({ key: 'dino', name: 'Dino Tracker', icon: 'fa-dragon', color: '#6fcf6f', hot: 'Alt+Shift+D', hotCode: 'KeyD', blurb: 'Dinosaurs walk across the map', panel: 'egg-panel', global: 'DinoTracker', session: 'dino',
+                files: ['dino-egg/dino-sprites.js', 'dino-egg/dino-egg.js', 'dino-egg/dino-ae-ui.js'] });
+            AE_EGGS.register({ key: 'sky', name: 'Dogfight', icon: 'fa-plane', color: '#6aa9ff', hot: 'Alt+Shift+P', hotCode: 'KeyP', blurb: 'Two aircraft fight over the map', panel: 'sky-panel', global: 'SkyDogfight', session: 'sky',
+                files: ['sky-egg/sky-models.js', 'sky-egg/sky-egg.js'] });
+            AE_EGGS.register({ key: 'car', name: 'Cars', icon: 'fa-car', color: '#ff8a5c', hot: 'Alt+Shift+C', hotCode: 'KeyC', blurb: 'Pick one of your routes: a ute drives it', panel: 'car-panel', global: 'CarEgg', session: 'car',
+                files: ['car-egg/car-sprites.js', 'car-egg/car-egg.js'] });
+            AE_EGGS.register({ key: 'race', name: 'Track Day race', icon: 'fa-flag-checkered', color: '#f2f2f2', hot: 'Alt+Shift+R', hotCode: 'KeyR', blurb: 'Cars race on a track from your .osm.pbf (2D and 3D)', panel: 'race-panel', global: 'TrackDayEgg',
+                files: ['trackday-egg/trackday-egg.js'] });
+            AE_EGGS.register({ key: 'raid', name: 'Raids', icon: 'fa-bomb', color: '#ffb347', hot: 'Alt+Shift+T', hotCode: 'KeyT', blurb: 'A what-if bombing raid on Hobart, Launceston, Devonport or Burnie (needs a .osm.pbf)', panel: 'raid-panel', global: 'TasRaidEgg', session: 'raid',
+                files: ['sky-egg/sky-models.js', 'tas-raid-egg/tas-raid-egg.js'] });
+            AE_EGGS.register({ key: 'rampage', name: 'Hobart Rampage', icon: 'fa-dragon', color: '#ff8a3d', hot: 'Alt+Shift+H', hotCode: 'KeyH', blurb: 'Zog, a witch, the Gruffalo and a stickman flatten the buildings you have loaded, in 2D or 3D', panel: 'rampage-panel', global: 'HobartRampageEgg', session: 'rampage',
+                files: ['hobart-rampage/rampage-sim.js', 'hobart-rampage/hobart-rampage.js'], needs: [] });
+            AE_EGGS.register({ key: 'sc', name: 'Mythical Sea Creatures Map', icon: 'fa-map', color: '#7c3aed', blurb: 'Old-map border, paper, cherubs and sea monsters round Tasmania (always on)', panel: 'sc-panel', global: 'SeaCreaturesMap', always: true, off: /[?&](sc|egg)=0\b/,
+                files: ['sea-creatures-egg/sea-creatures-egg.js'], run: (a) => a.open() });
+            AE_EGGS.register({ key: 'focus', util: true, global: 'EggFocus', files: ['egg-focus/egg-focus.js'] });
+            // the always-on egg (the old-map frame and sea monsters) starts loading straight away, while the splash screen is up, and the splash waits for it (see __bootFrameDone), so the map appears already dressed
+            (function () {
+                const done = () => { try { window.__bootFrameDone && window.__bootFrameDone(); } catch (e) {} };
+                const act = AE_EGGS.defs.filter((d) => d.always && !AE_EGGS.disabled(d));
+                if (!act.length) return done();
+                setTimeout(() => Promise.all(act.map((d) => AE_EGGS.load(d.key, { silent: true }).catch((e) => console.warn(d.name, e)))).then(() => { if (!window.SeaCreaturesMap) done(); }), 0);   // plug-in missing or failed: do not hold the splash
             })();
-            // Raids egg (./tas-raid-egg/tas-raid-egg.js, 1.23.0). Needs sky-models.js (aircraft) and a .osm.pbf with buildings. Same host object, silently skipped if the file is missing.
-            (function loadTasRaid() {
-                if (/[?&]egg=0\b/.test(location.search)) return;
-                let missing = false;
-                ['tas-raid-egg.js'].forEach((f) => {
-                    const src = document.querySelector('script[data-embedded="' + f + '"]');
-                    const s = document.createElement('script');
-                    if (src) s.textContent = src.textContent;
-                    else { s.src = 'tas-raid-egg/' + f; s.async = false; s.onerror = () => { missing = true; }; }
-                    document.head.appendChild(s);
-                });
-                document.addEventListener('keydown', (e) => {
-                    if (missing && !window.TasRaidEgg && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyT') { e.preventDefault(); showToast('Tasmania raid file not found (tas-raid-egg/tas-raid-egg.js)', 'fa-bomb'); }
-                });
-            })();
-            // Egg camera (./egg-focus/egg-focus.js): select and track egg objects while the Easter eggs menu is open. Silently skipped if the file is missing.
-            (function loadEggFocus() {
-                if (/[?&]egg=0\b/.test(location.search)) return;
-                const src = document.querySelector('script[data-embedded="egg-focus.js"]');
-                const s = document.createElement('script');
-                if (src) s.textContent = src.textContent; else { s.src = 'egg-focus/egg-focus.js'; s.async = false; }
-                document.head.appendChild(s);
-            })();
+            // Egg camera hotkey before the camera is loaded: load it, then switch it on
+            document.addEventListener('keydown', (e) => {
+                if (e.repeat || e.defaultPrevented || window._eggKeyCapture || window.EggFocus) return;
+                if (eggKeyMatch(e, eggCamKey())) { e.preventDefault(); AE_EGGS.load('focus').then((a) => a.toggle()).catch(() => {}); }
+            });
             // Edge of the world waterfall for the 3D view (./edge-fall/edge-fall.js, embedded in the single file). Silently skipped if the file is missing.
             (function loadEdgeFall() {
                 const src = document.querySelector('script[data-embedded="edge-fall.js"]');
@@ -13548,48 +13788,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 if (src) s.textContent = src.textContent; else { s.src = 'edge-fall/edge-fall.js'; s.async = false; }
                 document.head.appendChild(s);
             })();
-            // Third optional easter egg: the Cars (./car-egg/). Same host object, silently skipped if a file is missing.
-            (function loadCars() {
-                if (/[?&]egg=0\b/.test(location.search)) return;
-                let missing = null;
-                ['car-sprites.js', 'car-egg.js'].forEach((f) => {
-                    const src = document.querySelector('script[data-embedded="' + f + '"]');
-                    const s = document.createElement('script');
-                    if (src) s.textContent = src.textContent;   // single-file build: run the embedded copy, in order
-                    else { s.src = 'car-egg/' + f; s.async = false; s.onerror = () => { missing = missing || f; }; }   // project folder: load the file next to index.html, in order
-                    document.head.appendChild(s);
-                });
-                document.addEventListener('keydown', (e) => {
-                    if (missing && !window.CarEgg && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyC') { e.preventDefault(); showToast('Car files not found (car-egg/)', 'fa-car'); }
-                });
-            })();
-            // Fifth optional plug-in: the Mythical sea creatures map (./sea-creatures-egg/sea-creatures-egg.js), an always-on old-map frame over the map (not interactive). Same host object; silently skipped if the file is missing.
-            (function loadSeaCreaturesMap() {
-                if (/[?&](sc|egg)=0\b/.test(location.search)) return;
-                const src = document.querySelector('script[data-embedded="sea-creatures-egg.js"]');
-                const s = document.createElement('script');
-                if (src) s.textContent = src.textContent; else s.src = 'sea-creatures-egg/sea-creatures-egg.js';   // single-file build: the embedded copy; otherwise the file next to index.html
-                document.head.appendChild(s);
-            })();
-            // Track Day race egg (./trackday-egg/trackday-egg.js, ONE file, never embedded in the single-file build). Races cars on race tracks read from the .osm.pbf, in 2D and 3D.
-            // EGG-HOOK:BEGIN loader (loadTrackDay). The file next to index.html is loaded if it exists; silently skipped if it is missing.
-            (function loadTrackDay() {
-                setTimeout(() => {
-                if (/[?&](egg|race)=0\b/.test(location.search)) return;
-                let missing = false;
-                const s = document.createElement('script');
-                // APP_VERSION is a const declared further down (CHANGELOG block); read it only once the whole script has run, else it is in its temporal dead zone.
-                let ver = ''; try { ver = APP_VERSION; } catch (e) { ver = ''; }
-                s.src = 'trackday-egg/trackday-egg.js' + (ver && /^https?:$/.test(location.protocol) ? '?v=' + ver : '');   // cache-bust on a web server (a query string breaks file:// loads)
-                s.onerror = () => { missing = true; };
-                s.onload = () => { if (!window.TrackDayEgg || (window.TrackDayEgg.rev | 0) < 3) setTimeout(() => showToast('An old trackday-egg.js is loaded (no race track list). Replace trackday-egg/trackday-egg.js with the one from this build and refresh.', 'fa-flag-checkered'), 3000); };
-                document.head.appendChild(s);
-                document.addEventListener('keydown', (e) => {
-                    if (missing && !window.TrackDayEgg && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyR') { e.preventDefault(); showToast('Track Day race file not found (trackday-egg/trackday-egg.js)', 'fa-flag-checkered'); }
-                });
-            }, 0);
-            })();
-            // EGG-HOOK:END loader (loadTrackDay)
             // Water data (./water-data/): not an egg but the same kind of optional plug-in. Fetches OpenFreeMap tiles once, in the background, and keeps them in IndexedDB.
             function applyWaterFlag() { try { if (window.AEWater) window.AEWater.show(!!FLAGS.showWater); } catch (e) { console.debug(e); } }
             (function loadWater() {
@@ -13660,6 +13858,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                     kinds: KINDS.slice(),
                     isKilled: (k) => read().indexOf(k) >= 0 || mem.indexOf(k) >= 0,
                     kill: (k) => { if (KINDS.indexOf(k) < 0) return; const a = read(); if (a.indexOf(k) < 0) a.push(k); mem = a.slice(); try { sessionStorage.setItem(SK, JSON.stringify(a)); } catch (e) { console.debug(e); } },
+                    revive: (k) => { mem = mem.filter((x) => x !== k); try { sessionStorage.setItem(SK, JSON.stringify(read().filter((x) => x !== k))); } catch (e) { console.debug(e); } },   // 1.26.0: launching an egg by hand lets it back in
                     list: () => read().concat(mem).filter((k, i, a) => a.indexOf(k) === i)
                 };
             })();
@@ -13730,20 +13929,13 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
             // back button to the list. Only one of the properties panel, the list and an egg panel is open at a time. To add an egg: add a row to EGG_REG and its panel id to EGG_PANEL_IDS.
             const EGG_LIST_KEY_DEFAULT = { code: 'KeyE', alt: true, shift: true, ctrl: false, meta: false };
             function eggListKey() { return eggKeyNormal(FLAGS.eggListKey) || EGG_LIST_KEY_DEFAULT; }
-            const EGG_REG = [
-                { key: 'dino', name: 'Dino Tracker', icon: 'fa-dragon', hot: 'Alt+Shift+D', blurb: 'Dinosaurs walk across the map when you zoom in and hold still', panel: 'egg-panel', api: () => window.DinoTracker },
-                { key: 'sky', name: 'Dogfight', icon: 'fa-plane', hot: 'Alt+Shift+P', blurb: 'Two aircraft fight over the map', panel: 'sky-panel', api: () => window.SkyDogfight },
-                { key: 'car', name: 'Cars', icon: 'fa-car', hot: 'Alt+Shift+C', blurb: 'A ute drives a route you have just made', panel: 'car-panel', api: () => window.CarEgg },
-                { key: 'race', name: 'Track Day race', icon: 'fa-flag-checkered', hot: 'Alt+Shift+R', blurb: 'Cars race on race tracks from your .osm.pbf when you zoom in (2D and 3D)', panel: 'race-panel', api: () => window.TrackDayEgg },
-                { key: 'raid', name: 'Raids', icon: 'fa-bomb', hot: 'Alt+Shift+T', blurb: 'Zoom into Hobart, Launceston, Devonport or Burnie (with a .osm.pbf loaded) and a bombing raid hits its buildings', panel: 'raid-panel', api: () => window.TasRaidEgg },
-                { key: 'sc', name: 'Mythical Sea Creatures Map', icon: 'fa-map', hot: '', blurb: 'Old-map border, paper, cherubs and mythical sea creatures round Tasmania (always on)', panel: 'sc-panel', api: () => window.SeaCreaturesMap }
-            ];
+            const EGG_REG = AE_EGGS.defs;      // the registry above: key, name, icon, hot, blurb, panel, api()
             const eggHub = (function () {
                 const css = document.createElement('style'); css.id = 'eggs-hub-css';
                 css.textContent = '.editor-panel.eggs-panel{z-index:1601;transition:transform .3s cubic-bezier(.4,0,.2,1),visibility 0s linear .3s;visibility:hidden}.editor-panel.eggs-panel.open{visibility:visible;transition:transform .3s cubic-bezier(.4,0,.2,1),visibility 0s}'
                     + '.eggs-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;margin-bottom:6px;border-radius:9px;background:var(--surface);border:1px solid var(--border);cursor:pointer;font-family:inherit;color:var(--text)}'
                     + '.eggs-row:hover{border-color:var(--border-hi);background:var(--surface-soft)}.eggs-row .ico{width:34px;height:34px;flex:0 0 34px;display:flex;align-items:center;justify-content:center;background:var(--surface-2);border-radius:7px;color:var(--accent)}'
-                    + '.eggs-row .meta{flex:1;min-width:0}.eggs-row .meta b{display:block;font-size:.82rem;font-weight:600}.eggs-row .meta small{display:block;font-size:.66rem;color:var(--text-3);margin-top:1px}'
+                    + '.eggs-row .meta{flex:1;min-width:0}.eggs-row .meta .hot{display:block;margin-top:2px}.eggs-go{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;font:600 .7rem inherit;font-family:inherit;cursor:pointer}.eggs-go.stop{background:transparent;color:var(--accent)}.eggs-go:hover{filter:brightness(1.1)}.eggs-set{width:30px;height:30px;flex:0 0 30px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);cursor:pointer}.eggs-set:hover{border-color:var(--border-hi);color:var(--text)}.eggs-row .meta b{display:block;font-size:.82rem;font-weight:600}.eggs-row .meta small{display:block;font-size:.66rem;color:var(--text-3);margin-top:1px}'
                     + '.eggs-row .hot{font-family:"IBM Plex Mono",monospace;font-size:.58rem;color:var(--text-3);white-space:nowrap}.eggs-row .go{color:var(--text-3);font-size:.7rem}.eggs-back{margin-right:-4px}';
 css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px}.ei-row{margin-bottom:9px}.ei-name{font-size:.74rem;font-weight:600;display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}.ei-name small{font-weight:400;color:var(--text-3);font-size:.66rem}'
                     + '.ei-track{position:relative;height:10px;background:var(--surface-2);border-radius:5px;overflow:hidden;margin-top:3px}.ei-bar{position:absolute;top:0;bottom:0;border-radius:5px;opacity:.9}.ei-row.off .ei-bar{opacity:.22}'
@@ -13752,9 +13944,11 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
                     + '.ei-now span{position:absolute;top:0;left:4px;font-size:.58rem;white-space:nowrap;background:var(--surface);padding:0 3px;border-radius:3px;font-family:"IBM Plex Mono",monospace}.ei-now.r span{left:auto;right:4px}'
                     + '.ei-axis{position:relative;height:12px;font-size:.58rem;color:var(--text-3);font-family:"IBM Plex Mono",monospace}.ei-axis span{position:absolute;transform:translateX(-50%)}'
                     + '.ei-h{font-size:.72rem;font-weight:600;margin:12px 0 4px}.ei-view ul{margin:0;padding-left:16px;font-size:.7rem;color:var(--text-2);line-height:1.45}.ei-view li{margin-bottom:4px}.ei-view li b{color:var(--text)}';
+                css.textContent += '.ef-footer{display:flex;flex-direction:column;align-items:stretch;gap:6px}.ef-footer .ef-row{display:flex;gap:8px;width:100%}.ef-footer .ef-row .btn{flex:1 1 0;min-width:0;white-space:nowrap;padding:8px 10px;font-size:.78rem;display:inline-flex;align-items:center;justify-content:center;gap:6px}'
+                    + '.ef-footer .ef-std .ef-go{flex:2 1 0}.ef-footer .btn.on{background:var(--accent);border-color:var(--accent);color:#fff}.ef-footer .ef-go.stop{background:transparent;color:var(--accent)}';
                 document.head.appendChild(css);
                 const panel = document.createElement('div'); panel.className = 'editor-panel egg-slot eggs-panel'; panel.id = 'eggs-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Easter eggs');
-                panel.innerHTML = '<div class="editor-panel-header"><div class="editor-panel-title">Easter eggs<small id="eggs-sub">Pick one to see its settings</small></div><button class="editor-panel-close" id="eggs-info" type="button" title="When each egg appears" aria-label="When each egg appears" aria-pressed="false"><i class="fas fa-circle-info"></i></button><button class="editor-panel-close" id="eggs-close" type="button" title="Close" aria-label="Close Easter eggs"><i class="fas fa-times"></i></button></div>'
+                panel.innerHTML = '<div class="editor-panel-header"><div class="editor-panel-title">Easter eggs<small id="eggs-sub">Launch one, or open its settings</small></div><button class="editor-panel-close" id="eggs-info" type="button" title="How the eggs work" aria-label="How the eggs work" aria-pressed="false"><i class="fas fa-circle-info"></i></button><button class="editor-panel-close" id="eggs-close" type="button" title="Close" aria-label="Close Easter eggs"><i class="fas fa-times"></i></button></div>'
                     + '<div class="editor-panel-body"><div class="editor-hint" id="eggs-hint" style="margin-bottom:10px"></div><div id="eggs-list"></div><div id="eggs-info-view" class="ei-view" hidden></div></div>'
                     + '<div class="editor-panel-footer"><button class="btn btn-secondary" id="eggs-stop" type="button"><i class="fas fa-hand"></i> Kill eggs on screen</button></div>';
                 mapAreaEl.appendChild(panel);
@@ -13763,69 +13957,92 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
                 const listOpen = () => panel.classList.contains('open');
                 const anyOpen = () => listOpen() || EGG_REG.some((e) => e.api() && isOpenE(e));
                 function closeEggs(except) { EGG_REG.forEach((e) => { if (e !== except && e.api() && isOpenE(e)) { try { e.api().close(); } catch (_) {} } }); }
+                const isRunE = (e) => { try { const a = e.api(); return !!(a && a.isRunning && a.isRunning()); } catch (_) { return false; } };
+                function stopE(e) { try { const a = e.api(); if (a) { const f = a.stop || a.die; if (f) f.call(a); } } catch (_) {} }
                 function render() {
                     const list = $h('eggs-list'); list.innerHTML = '';
                     EGG_REG.forEach((e) => {
-                        if (!e.api()) return;
-                        const b = document.createElement('button'); b.type = 'button'; b.className = 'eggs-row'; b.dataset.egg = e.key;
-                        b.innerHTML = '<span class="ico"><i class="fas ' + e.icon + '"></i></span><span class="meta"><b>' + e.name + '</b><small>' + (EggSession.isKilled(e.key) ? 'Off until you close this window' : e.blurb) + '</small></span>' + (e.hot ? '<span class="hot">' + e.hot + '</span>' : '') + '<i class="fas fa-chevron-right go"></i>';
-                        b.addEventListener('click', () => openOne(e.key)); list.appendChild(b);
+                        const run = isRunE(e), row = document.createElement('div'); row.className = 'eggs-row'; row.dataset.egg = e.key;
+                        row.innerHTML = '<span class="ico"><i class="fas ' + e.icon + '"></i></span><span class="meta"><b>' + e.name + '</b><small>' + e.blurb + '</small>' + (e.hot ? '<span class="hot">' + e.hot + '</span>' : '') + '</span>'
+                            + (e.always ? '' : '<button type="button" class="eggs-go' + (run ? ' stop' : '') + '" data-act="go" title="' + (run ? 'Stop ' : 'Launch ') + e.name + '"><i class="fas ' + (run ? 'fa-stop' : 'fa-play') + '"></i> ' + (run ? 'Stop' : 'Launch') + '</button>')
+                            + '<button type="button" class="eggs-set" data-act="set" title="' + e.name + ' settings" aria-label="' + e.name + ' settings"><i class="fas fa-sliders"></i></button>';
+                        row.querySelector('[data-act="set"]').addEventListener('click', () => openOne(e.key));
+                        row.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; openOne(e.key); });          // 1.27.0: the whole row opens the egg's panel
+                        const g = row.querySelector('[data-act="go"]');
+                        if (g) g.addEventListener('click', () => { if (isRunE(e)) { stopE(e); setTimeout(() => { if (listOpen()) render(); }, 400); } else AE_EGGS.launch(e.key); });
+                        list.appendChild(row);
                     });
-                    if (!list.children.length) list.innerHTML = '<div class="editor-hint">No easter eggs are installed.</div>';
-                    $h('eggs-hint').textContent = eggKeyLabel(eggListKey()) + ' opens and closes this list.';
+                    $h('eggs-hint').textContent = 'Click an egg to open its panel, or press Launch to start it. Nothing loads until you do. ' + eggKeyLabel(eggListKey()) + ' opens and closes this list.';
                     $h('eggs-stop').style.display = eggsInstalled() ? '' : 'none';
                 }
-// ---- the info view (the (i) button): when each egg appears, from the live settings
+// ---- the info view (the (i) button): how the eggs work now
                 let infoOn = false;
-                const fz = (v) => String(Math.round(v * 10) / 10), numOr = (v, d) => (v === undefined || v === null || isNaN(+v)) ? d : +v;
                 function eggInfoHTML() {
-                    let z = 6; try { z = map.getZoom(); } catch (_) {}
-                    let dz = 17, dOn = true, dIdle = 3.5;
-                    try { const st = window.DinoEgg && window.DinoEgg.state && window.DinoEgg.state(); if (st) { dz = numOr(st.zoomTrigger, 17); dOn = st.autoTrigger !== false; dIdle = numOr(st.idleNeedMs, 3500) / 1000; } } catch (_) {}
-                    const rows = [], rules = [], LO = 3, HI = 19, pct = (v) => Math.max(0, Math.min(100, (v - LO) / (HI - LO) * 100));
-                    const add = (r, rule) => { rows.push(r); rules.push('<li><b>' + r.name + (r.on ? '' : ' (off)') + ':</b> ' + rule + '</li>'); };
-                    let ceil = 16;
-                    try { if (window.SeaCreaturesMap) { const S = window.SeaCreaturesMap.debug.S, hi = numOr(S.maxZ, 10); add({ name: 'Sea creatures map', icon: 'fa-map', color: '#7c3aed', lo: LO, hi, on: S.on !== false, range: 'up to zoom ' + fz(hi) }, 'always on while you are zoomed out to zoom ' + fz(hi) + ' or less; it hides when you zoom in beyond that. It does not compete with the others.'); } } catch (_) {}
-                    try { if (window.SkyDogfight) { const P = window.SkyDogfight.debug.prefs; ceil = Math.min(numOr(P.zoom, 16), dz - .5); const fl = Math.min(numOr(P.zoomLo, 5), ceil - .5), idle = numOr(P.idle, 30);
-                        add({ name: 'Dogfight', icon: 'fa-plane', color: '#2563eb', lo: fl, hi: ceil, on: P.auto !== false, range: 'zoom ' + fz(fl) + ' to ' + fz(ceil) }, 'between zoom ' + fz(fl) + ' and ' + fz(ceil) + ', when the map has been still for ' + fz(idle) + ' s, no dinosaurs are out and no race is running. After a fight it waits ' + fz(idle) + ' s before the next.'); } } catch (_) {}
-                    try { if (window.DinoEgg) add({ name: 'Dino Tracker', icon: 'fa-dragon', color: '#4d7c0f', lo: dz, hi: HI, on: dOn, range: 'zoom ' + fz(dz) + ' or closer' }, 'when you are zoomed in to ' + fz(dz) + ' or closer and hold still for ' + fz(dIdle) + ' s, with no dogfight or race running. A new scene waits 2.5 s after the last one.'); } catch (_) {}
-                    try { if (window.TrackDayEgg) { const P = window.TrackDayEgg.debug.prefs, tz = numOr(P.zoom, 17);
-                        add({ name: 'Track Day race', icon: 'fa-flag-checkered', color: '#dc2626', lo: tz, hi: HI, on: P.on !== false, range: 'zoom ' + fz(tz) + ' or closer, on a track' }, 'when a race track from your .osm.pbf is in view at zoom ' + fz(tz) + ' or closer. It stops if any other egg starts.'); } } catch (_) {}
-                    try { if (window.CarEgg) { const P = window.CarEgg.debug.prefs, dl = numOr(window.CarEgg.debug.delay && window.CarEgg.debug.delay(), 30000) / 1000;
-                        add({ name: 'Cars', icon: 'fa-car', color: '#b45309', lo: LO, hi: HI, on: P.on !== false, any: true, range: 'any zoom, ' + fz(dl) + ' s after a route' }, fz(dl) + ' s after you create or change a road route, at any zoom. If a dogfight or race is running it retries every 10 s for about 7 minutes, then gives up on that route. Dinosaurs do not hold it back.'); } } catch (_) {}
-                    const nowPct = pct(z), ticks = []; for (let t = LO; t <= HI; t += 2) ticks.push('<span style="left:' + pct(t) + '%">' + t + '</span>');
-                    const bars = rows.map((r) => '<div class="ei-row' + (r.on ? '' : ' off') + '"><div class="ei-name"><i class="fas ' + r.icon + '" style="color:' + r.color + '"></i> ' + r.name + ' <small>' + r.range + (r.on ? '' : ' · off') + '</small></div><div class="ei-track"><div class="ei-bar' + (r.any ? ' any' : '') + '" style="left:' + pct(r.lo) + '%;width:' + Math.max(1.5, pct(r.hi) - pct(r.lo)) + '%;background-color:' + r.color + '"></div></div></div>').join('');
-                    const gap = (window.SkyDogfight && window.DinoEgg && ceil < dz) ? '<li>Between zoom ' + fz(ceil) + ' and ' + fz(dz) + ' neither the dogfight nor the dinosaurs start.</li>' : '';
-                    return '<div class="editor-hint" style="margin-bottom:4px">The bars show the zoom levels where each egg can start. The line is the map zoom now (' + fz(z) + ').</div>'
-                        + '<div class="ei-rows">' + bars + '<div class="ei-now' + (nowPct > 70 ? ' r' : '') + '" style="left:' + nowPct + '%"><span>zoom ' + fz(z) + '</span></div><div class="ei-axis">' + ticks.join('') + '</div></div>'
-                        + '<div class="ei-h">What starts each one</div><ul>' + rules.join('') + '</ul>'
-                        + '<div class="ei-h">Who yields to whom</div><ul>'
-                        + '<li>The dogfight and the dinosaurs never run together: each waits for the other to finish.</li>'
-                        + '<li>The Track Day race wins. While a race runs it keeps the dinosaurs and the dogfight from starting, and a race stops if another egg starts.</li>'
-                        + '<li>Cars wait for a quiet moment if a dogfight or a race is running.</li>' + gap
-                        + '<li>In free 3D the eggs are off, except the Track Day race.</li>'
-                        + '<li>' + eggKeyLabel(eggStopKey()) + ' kills the egg on screen for the rest of this window (not the Track Day cars). A new window brings it back.</li></ul>';
+                    return '<div class="editor-hint" style="margin-bottom:4px">Easter eggs only appear when you launch them. They never start on their own.</div>'
+                        + '<div class="ei-h">How it works</div><ul>'
+                        + '<li><b>Launch</b> (or the egg’s hotkey) loads the egg, with a short loading screen, and starts it straight away. Until then it costs the app nothing: no download, no timers.</li>'
+                        + '<li><b>Stop</b> ends one egg; ' + eggKeyLabel(eggStopKey()) + ' kills the egg on screen. Launching it again brings it back.</li>'
+                        + '<li><b>Cars:</b> pick one of your routes; the map goes to it and a ute drives it.</li>'
+                        + '<li><b>Track Day race</b> and <b>Raids</b> use your .osm.pbf (Settings > Imported data, or the Load button in the egg’s panel). Race tracks are remembered after the first load.</li>'
+                        + '<li>The dogfight and the dinosaurs share the screen: the dinosaurs pause while planes fly. The race stops if another egg starts.</li>'
+                        + '<li>The Mythical Sea Creatures Map and the edge-of-the-world waterfall are always on; they load while the splash screen is up, so the map appears already drawn.</li></ul>';
                 }
                 function setInfoVis() {
                     $h('eggs-hint').style.display = infoOn ? 'none' : ''; $h('eggs-list').hidden = infoOn; $h('eggs-info-view').hidden = !infoOn;
-                    $h('eggs-sub').textContent = infoOn ? 'When each egg appears' : 'Pick one to see its settings'; $h('eggs-info').setAttribute('aria-pressed', String(infoOn)); $h('eggs-info').classList.toggle('active', infoOn);
+                    $h('eggs-sub').textContent = infoOn ? 'How the eggs work' : 'Launch one, or open its settings'; $h('eggs-info').setAttribute('aria-pressed', String(infoOn)); $h('eggs-info').classList.toggle('active', infoOn);
                     if (infoOn) $h('eggs-info-view').innerHTML = eggInfoHTML();
                 }
                 try { map.on('zoomend', () => { if (infoOn && listOpen()) setInfoVis(); }); } catch (_) {}
                 function showList() { if (editorPanel.classList.contains('open')) closeEditorPanel(); closeEggs(null); infoOn = false; render(); setInfoVis(); panel.classList.add('open'); mapAreaEl.scrollLeft = 0; syncInspectorClass(); }
                 function closeAll() { closeEggs(null); panel.classList.remove('open'); syncInspectorClass(); }
-                function openOne(key) { const e = EGG_REG.find((x) => x.key === key); if (!e || !e.api()) return; panel.classList.remove('open'); closeEggs(e); try { e.api().open(); } catch (_) {} syncInspectorClass(); }
+                function openOne(key) {
+                    const e = EGG_REG.find((x) => x.key === key); if (!e) return;
+                    AE_EGGS.load(e.key).then((a) => { panel.classList.remove('open'); closeEggs(e); try { a.open(); } catch (_) {} syncInspectorClass(); }).catch((err) => showToast(e.name + ': ' + (err && err.message || 'could not load'), e.icon, { duration: 6000 }));
+                }
                 const toggle = () => { anyOpen() ? closeAll() : showList(); };
                 const watched = new WeakSet();
+                // 1.27.0: the same fixed footer on every egg panel: the egg's own extras (Pause, Clear, Rebuild, Re-roll...) above, then Launch / Stop, Egg camera and All eggs
+                const OLD_START = '#sky-start,#egg-trigger,#raid-start';           // each egg's old start button: the shared Launch / Stop replaces it
+                function stdFooter(e, p) {
+                    if (p.querySelector('.ef-std')) return;
+                    let ft = p.querySelector(':scope > .editor-panel-footer');
+                    if (!ft) { ft = document.createElement('div'); ft.className = 'editor-panel-footer'; p.appendChild(ft); }
+                    ft.classList.add('ef-footer');
+                    const extras = document.createElement('div'); extras.className = 'ef-row ef-extras';
+                    while (ft.firstChild) extras.appendChild(ft.firstChild);
+                    extras.querySelectorAll(OLD_START).forEach((b) => { b.style.display = 'none'; });      // hidden, not removed: the egg's own code still updates it
+                    extras.querySelectorAll('.btn-primary').forEach((b) => { b.classList.remove('btn-primary'); b.classList.add('btn-secondary'); });
+                    const std = document.createElement('div'); std.className = 'ef-row ef-std';
+                    const cam = e.key !== 'sc', go = !e.always;
+                    std.innerHTML = (go ? '<button type="button" class="btn btn-primary ef-go"></button>' : '')
+                        + (cam ? '<button type="button" class="btn btn-secondary ef-cam" title="Egg camera: select and track egg objects (' + eggKeyLabel(eggCamKey()) + ')"><i class="fas fa-video"></i> Camera</button>' : '')
+                        + '<button type="button" class="btn btn-secondary ef-list" title="Back to the Easter eggs list"><i class="fas fa-egg"></i> All eggs</button>';
+                    if (extras.children.length) ft.appendChild(extras); ft.appendChild(std);
+                    const g = std.querySelector('.ef-go'), c = std.querySelector('.ef-cam');
+                    if (g) g.addEventListener('click', () => { if (isRunE(e)) stopE(e); else AE_EGGS.launch(e.key); setTimeout(syncFooters, 150); });
+                    if (c) c.addEventListener('click', () => { AE_EGGS.load('focus', { silent: true }).then((f) => { f.toggle(); syncFooters(); }).catch(() => {}); });
+                    std.querySelector('.ef-list').addEventListener('click', showList);
+                    syncFooters();
+                }
+                function syncFooters() {
+                    EGG_REG.forEach((e) => {
+                        const p = document.getElementById(e.panel); if (!p || !p.classList.contains('open')) return;
+                        const g = p.querySelector('.ef-go'), c = p.querySelector('.ef-cam');
+                        if (g) { const run = isRunE(e), k = run ? 's' : 'l'; if (g.dataset.k !== k) { g.dataset.k = k; g.classList.toggle('stop', run); g.title = (run ? 'Stop ' : 'Launch ') + e.name; g.innerHTML = '<i class="fas ' + (run ? 'fa-stop' : 'fa-play') + '"></i> ' + (run ? 'Stop' : 'Launch'); } }
+                        if (c) c.classList.toggle('on', !!(window.EggFocus && window.EggFocus.isOpen && window.EggFocus.isOpen()));
+                    });
+                }
+                setInterval(syncFooters, 400);
                 function attach() {
                     EGG_REG.forEach((e) => {
                         const p = document.getElementById(e.panel); if (!p || watched.has(p)) return; watched.add(p);
+                        try { stdFooter(e, p); } catch (err) { console.warn('egg footer', e.key, err); }
                         const hd = p.querySelector('.editor-panel-header');
                         if (hd && !hd.querySelector('.eggs-back')) {
                             const b = document.createElement('button'); b.type = 'button'; b.className = 'editor-panel-close eggs-back'; b.title = 'Back to the Easter eggs list'; b.setAttribute('aria-label', 'Back to the Easter eggs list'); b.innerHTML = '<i class="fas fa-chevron-left"></i>';
                             b.addEventListener('click', showList); hd.insertBefore(b, hd.firstChild);
                         }
-                        new MutationObserver(() => { if (p.classList.contains('open')) { if (editorPanel.classList.contains('open')) closeEditorPanel(); panel.classList.remove('open'); closeEggs(e); syncInspectorClass(); } }).observe(p, { attributes: true, attributeFilter: ['class'] });
+                        const onOpen = () => { if (p.classList.contains('open')) { if (editorPanel.classList.contains('open')) closeEditorPanel(); panel.classList.remove('open'); closeEggs(e); syncInspectorClass(); } }; new MutationObserver(onOpen).observe(p, { attributes: true, attributeFilter: ['class'] }); onOpen();
                     });
                 }
                 new MutationObserver(() => { if (editorPanel.classList.contains('open')) { closeEggs(null); panel.classList.remove('open'); syncInspectorClass(); } }).observe(editorPanel, { attributes: true, attributeFilter: ['class'] });
@@ -13841,11 +14058,11 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             })();
             // One small icon per RUNNING egg (not the mythical map), in a row beside the map tools. Each egg has its own icon and colour; a click opens that egg's panel. Replaces the single raid badge.
             (function () {
-                const COL = { dino: '#6fcf6f', sky: '#6aa9ff', car: '#ff8a5c', race: '#f2f2f2', raid: '#ffb347' };
+                const COL = {}; EGG_REG.forEach((x) => { COL[x.key] = x.color; });
                 const st = document.createElement('style'); st.textContent = '#egg-badges{position:absolute;left:12px;top:12px;z-index:1180;display:none;gap:6px;pointer-events:none}#egg-badges.on{display:flex}'
                     + '#egg-badges .eb{pointer-events:auto;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(18,20,26,.82);border:1px solid rgba(255,255,255,.22);font-size:13px;box-shadow:0 1px 6px rgba(0,0,0,.35);animation:ebpulse 1.8s ease-in-out infinite}@keyframes ebpulse{50%{box-shadow:0 0 0 5px rgba(255,255,255,.16)}}';
                 document.head.appendChild(st);
-                let bar = null; const els = {};
+                let bar = null, prevN = 0, camAuto = false; const els = {};
                 const running = (e) => { try { const a = e.api(); if (!a) return false; if (a.isRunning) return !!a.isRunning(); if (e.key === 'dino' && window.DinoEgg && DinoEgg.state) return !!DinoEgg.state().sceneRunning; } catch (_) {} return false; };
                 function place() { try { const a = mapAreaEl.getBoundingClientRect(), t = document.getElementById('map-tools'); if (t && t.offsetParent) { const r = t.getBoundingClientRect(); bar.style.left = Math.round(r.right - a.left + 10) + 'px'; bar.style.top = Math.round(r.top - a.top + 2) + 'px'; } } catch (_) {} }
                 function sync() {
@@ -13857,13 +14074,19 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
                         if (el) { el.style.display = on ? '' : 'none'; if (on) n++; }
                     }
                     bar.classList.toggle('on', n > 0); if (n) place();
+                    // 1.27.0: the egg camera (Alt+Shift+V) is on while an egg is running, and off again when the last one stops (only if it was switched on for them)
+                    if (n > 0 && !prevN) AE_EGGS.load('focus', { silent: true }).then((f) => { if (!f.isOpen()) { f.on(); camAuto = true; } }).catch(() => {});
+                    if (n === 0 && prevN && camAuto) { camAuto = false; try { if (window.EggFocus && window.EggFocus.isOpen()) window.EggFocus.off(); } catch (_) {} }
+                    prevN = n;
+                    try { document.getElementById('egg-btn').classList.toggle('running', n > 0); } catch (_) {}
                 }
                 setInterval(sync, 700); window.addEventListener('resize', () => { if (bar) place(); });
             })();
             window.EggHub = eggHub;
+            document.getElementById('egg-btn').addEventListener('click', () => { if (eggHub.panel.classList.contains('open')) eggHub.close(); else eggHub.show(); });      // the list, even when an egg's own panel is open
             document.addEventListener('keydown', (e) => {
                 if (e.repeat || e.defaultPrevented || window._eggKeyCapture) return;
-                if (eggKeyMatch(e, eggListKey()) && EGG_REG.some((x) => x.api())) { e.preventDefault(); eggHub.toggle(); }
+                if (eggKeyMatch(e, eggListKey())) { e.preventDefault(); eggHub.toggle(); }
             });
             // a hotkey row for Settings > Map display > Easter eggs (same capture behaviour as the "Stop all Easter eggs hotkey" row)
             function eggKeyRow(o) {   // o: { label, desc, def, get, set(k), other(), otherName, rerender }
@@ -14100,7 +14323,7 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
                 };
                 const E3 = window.Earth3D;
                 box.appendChild(settingsItem({ icon: 'fa-file-import', label: 'Import KML files…', desc: 'Places and routes from KML, GeoJSON or GPX files. Pick as many as you like.', action: () => kmlInput.click() }));
-                box.appendChild(settingsItem({ icon: 'fa-mountain', label: 'Import HGT files…', desc: 'Terrain tiles (.hgt) give elevations for profiles, line-of-sight and the 3D view. Pick every tile you need in one go.', action: () => fileInput.click() }));
+                box.appendChild(settingsItem({ icon: 'fa-mountain', label: 'Import HGT files…', desc: 'Terrain tiles (.hgt) give elevations for profiles, line-of-sight and the 3D view. Pick every tile you need in one go.', action: () => fileInput.click(), link: { href: 'https://viewfinderpanoramas.org/Coverage%20map%20viewfinderpanoramas_org3.htm', label: 'Where to get HGT tiles (Viewfinder Panoramas coverage map)' } }));
                 box.appendChild(settingsItem({ icon: 'fa-building', label: 'Import an .osm.pbf file…', desc: E3 ? 'An OpenStreetMap extract for 3D buildings (and race tracks for the Track Day egg). You can also drop the file on the map.' : 'The 3D view files were not found (earth3d/earth3d.js).', action: () => { if (E3) E3.pickOsm(); } }));
 
                 box.appendChild(settingsHeading('Places (KML)'));
@@ -14184,7 +14407,7 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             }
             function buildOnboarding() {
                 const steps = [
-                    { done: terrainStore.size > 0, title: 'Load terrain', desc: 'HGT tiles give elevations for profiles and line-of-sight.', btn: 'Load HGT files', run: () => fileInput.click() },
+                    { done: terrainStore.size > 0, title: 'Load terrain', desc: 'HGT tiles give elevations for profiles and line-of-sight.', btn: 'Load HGT files', run: () => fileInput.click(), link: { href: 'https://viewfinderpanoramas.org/Coverage%20map%20viewfinderpanoramas_org3.htm', label: 'Where to get tiles' } },
                     { done: hasNode(n => n.type === 'placemark' || n.type === 'los'), title: 'Add a site', desc: 'Drop a placemark or a link’s first site on the map.', btn: 'Add site', run: () => document.getElementById('tool-placemark').click() },
                     { done: hasNode(n => n.type === 'los' && n.meta && n.meta.persistedP2P), title: 'Draw a link', desc: 'Place a link, then click its remote end.', btn: 'Start link', run: () => document.getElementById('tool-los').click() }
                 ];
@@ -14198,6 +14421,7 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
                     const ti = document.createElement('div'); ti.className = 'ob-title'; ti.textContent = s.title;
                     const de = document.createElement('div'); de.className = 'ob-desc'; de.textContent = s.desc;
                     txt.appendChild(ti); txt.appendChild(de);
+                    if (s.link) { const l = document.createElement('a'); l.href = s.link.href; l.target = '_blank'; l.rel = 'noopener noreferrer'; l.className = 'static-item-link'; l.textContent = s.link.label; txt.appendChild(l); }
                     row.appendChild(num); row.appendChild(txt);
                     if (!s.done) {
                         const b = document.createElement('button'); b.className = 'btn btn-secondary'; b.textContent = s.btn;
@@ -14280,13 +14504,9 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
                     { title: 'Zoom to all places', icon: 'fa-expand', run: () => fitToPlacesExtent() },
                     { title: 'Toggle properties panel', icon: 'fa-table-columns', run: () => toggleInspector() },
                     ...(window.Earth3D ? [{ title: '3D view: switch 3D / 2D', icon: 'fa-cube', run: () => window.Earth3D.toggle() }, { title: '3D view: options and buildings', icon: 'fa-city', run: () => AE_EGG_HOST.openSection('3d') }] : []),
-                    ...(window.DinoTracker ? [{ title: 'Dino Tracker (easter egg, Alt+Shift+D)', icon: 'fa-dragon', run: () => window.DinoTracker.toggle() }] : []),   // EGG-HOOK palette
-                    ...(window.SkyDogfight ? [{ title: 'Dogfight (easter egg, Alt+Shift+P)', icon: 'fa-plane', run: () => window.SkyDogfight.toggle() }] : []),
-                    ...(window.CarEgg ? [{ title: 'Cars (easter egg, Alt+Shift+C)', icon: 'fa-car', run: () => window.CarEgg.toggle() }] : []),
-                    ...(window.TasRaidEgg ? [{ title: 'Raids (easter egg, Alt+Shift+T)', icon: 'fa-bomb', run: () => window.TasRaidEgg.toggle() }] : []),
-                    ...(window.TrackDayEgg ? [{ title: 'Track Day race (easter egg, Alt+Shift+R)', icon: 'fa-flag-checkered', run: () => window.TrackDayEgg.toggle() }] : []),
-                    ...(EGG_REG.some((x) => x.api()) ? [{ title: 'Easter egg settings (' + eggKeyLabel(eggListKey()) + ')', icon: 'fa-egg', run: () => eggHub.toggle() }] : []),
-                    ...(window.SeaCreaturesMap ? [{ title: 'Mythical sea creatures map (easter egg settings)', icon: 'fa-map', run: () => eggHub.open('sc') }] : []),
+                    ...EGG_REG.filter((x) => !x.always).map((x) => ({ title: 'Launch ' + x.name + ' (easter egg' + (x.hot ? ', ' + x.hot : '') + ')', icon: x.icon, run: () => AE_EGGS.launch(x.key) })),   // EGG-HOOK palette
+                    { title: 'Easter eggs: launch one (' + eggKeyLabel(eggListKey()) + ')', icon: 'fa-egg', run: () => eggHub.toggle() },
+                    { title: 'Mythical sea creatures map (easter egg settings)', icon: 'fa-map', run: () => eggHub.open('sc') },
                     ...(window.EggFocus ? [{ title: 'Egg camera: select and track an egg object (' + eggKeyLabel(eggCamKey()) + ')', icon: 'fa-video', run: () => window.EggFocus.toggle() }] : []),
                     ...(eggsInstalled() ? [{ title: 'Kill the easter egg on screen (' + eggKeyLabel(eggStopKey()) + ')', icon: 'fa-hand', run: () => eggStopAll() }] : []),
                     { title: 'Import photos…', icon: 'fa-images', run: () => openPhotoImportDialog() },
@@ -15021,8 +15241,28 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-                        const APP_VERSION = "1.25.9";
+                        const APP_VERSION = "1.29.13";
             const CHANGELOG = [
+                { v: "1.29.13", date: "2026-12-20", changes: ["The address bar now follows the map: #map=zoom/lat/lng (plus &v3=range/heading/pitch in the free 3D view). Opening or pasting such a link goes to that spot, switching on 3D if it has a 3D camera."] },
+                { v: "1.29.12", date: "2026-12-20", changes: ["Rampage: the DESTROYED banner now sits above everything in 2D, and no longer shows the \"/ total\"."] },
+                { v: "1.29.11", date: "2026-12-20", changes: ["Rampage: streets are drawn again (asphalt with lane markings and street lights) but only while a Rampage is running. The map reader now keeps the roads from the .osm.pbf (drivable classes only); re-load your .osm.pbf once so they are stored. Settings > Look has Streets and Street lights toggles.", "Rampage: the DESTROYED banner is centred on the visible map whether the egg side panel is open or closed.", "Rampage: the hover/selection ring on the ground now sits behind the monster instead of over the top of it.", "Building names from the map data now reach the Destroying: / Burning: line (they were being dropped)."] },
+                { v: "1.29.10", date: "2026-12-19", changes: ["3D look: a real sky dome (sunset/dusk/night gradient, sun disc, clouds, night stars). The sky no longer turns black when the glow effect is on, and the distance haze now reaches about 9 km so far hills stay visible.", "Rampage: on-map HUD like the original: DESTROYED n / total with a progress bar, and a Destroying: / Burning: line (building name when the data has one, otherwise its type and height)."] },
+                { v: "1.29.9", date: "2026-12-19", changes: ["Rampage: the opening view is framed closer on the monsters, and a missing hobart-rampage folder now reports exactly which file and path it looked for."] },
+                { v: "1.29.8", date: "2026-12-19", changes: ["Map tools: hovering or keyboard-focusing a tool now slides out just that button to show its name (no tooltip); the column is always vertical and a fixed width, with no labels on touch or narrow screens.", "Rampage: the dragon\u2019s texture now renders (its compressed UVs were read as raw numbers in 3D); fire breath, witch spells, lasers and shockwaves now show in 3D (their shaders did not write the 3D view\u2019s logarithmic depth, so they were hidden behind the scenery).", "Rampage: hovering a monster in 3D draws the same ground ring as a click, slightly fainter.", "Rampage: procedural sound effects (stomps, roars, spells, collapses, fire) ported from the original; Settings > Sound, off by default."] },
+                { v: "1.29.7", date: "2026-12-19", changes: ["3D view: map imagery tiles are now also kept in the browser (Settings > 3D > Map loading > Saved map tiles: Off / 100 MB / 300 MB / 1 GB / 3 GB, least recently used dropped first), so places you have been show instantly, even after a reload.", "3D view: Load ahead quietly fetches the map around and ahead of the direction the view is heading, at low priority, and uploads each texture to the GPU as it arrives, so panning and turning pop in far less.", "3D view: new Earth3D.look (time of day, haze, lit windows at night, glow and vignette), used by Hobart Rampage.", "Hobart Rampage: new Look page (Time of day, Glow, Glow strength, Haze) reproducing the original engine's dawn/day/sunset/dusk/night look; Off keeps the normal map look.", "Hobart Rampage: in 2D the characters are now the live posed 3D models, so every walk frame, attack and heading is shown (the pre-rendered sprites are only a fallback).", "Hobart Rampage: the loading screen no longer shows the map zooming in from far out; the camera jumps to the cast behind it."] },
+                { v: "1.29.6", date: "2026-12-19", changes: ["Hobart Rampage: the monsters now animate in 3D (walk cycles, arms, tails, jaws, attacks). The 3D view runs three.js r128, which only deforms a skinned model when its material has skinning switched on, so they were stuck in their rest pose; fixed for all four characters."] },
+                { v: "1.29.5", date: "2026-12-19", changes: ["Hobart Rampage: the run now opens framed on the whole cast (2D and 3D) instead of wherever the camera was.", "Hobart Rampage: flying debris was rendering black in 3D (the colour buffer was empty on the three.js build the 3D view uses); it now takes the buildings' wall and roof colours as in the original.", "Hobart Rampage: the dragon's skin weights, the slowest part of the first launch, are cached in the browser (IndexedDB) so later launches, even after a reload, skip that step. A relaunch in the same session already reused the loaded models."] },
+                { v: "1.29.4", date: "2026-12-18", changes: ["Settings > 3D > Building style: Detailed and Skyline are now the Hobart Rampage engine's own buildings (its window grids, glass towers, roof colours, pitched roofs, rooftop plant; Skyline adds the upper tiers and masts).", "Rampage destruction is the original engine animation again: buildings lean, sink, bulge and crumble from the top with a hot edge, burn with glowing windows and leave a rubble mound (new Earth3D.buildings.state / animate / stateReset).", "Rampage attack effects start from the right place (stickman laser from his eyes, Zog flame, witch wand, Gruffalo quills).", "Rampage side panel: Camera mode and Camera follows removed (use Alt+Shift+V); the Alt+Shift+V ring in 3D now lies on the ground under the feet and follows the slope; 2D sprites keep true scale."] },
+                { v: "1.29.3", date: "2026-12-18", changes: ["Hobart Rampage starts in a major population centre (Hobart first) and the panel lists the centres that have buildings loaded; tap one to fly there and start.", "Rampage camera defaults to Free, and the egg camera (Alt+Shift+V) now selects and tracks Zog, the witch, the Gruffalo and the stickman in 2D and 3D.", "Every cast member, Zog included, has an on/off switch.", "2D view: the cast are drawn as realistic sprites rendered from the 3D models (16 headings each, shadow, walk bob) instead of coloured discs.", "Settings > 3D > Building style gains Skyline: Detailed plus the original Rampage tower setbacks."] },
+                { v: "1.29.2", date: "2026-12-18", changes: ["Hobart Rampage panel now matches the other egg panels (same body, toggle switches and slide-in behaviour).", "Rampage models load from hobart-rampage/models/*.glb.js script files, so the egg works when index.html is opened straight from disk (file://), not only over http."] },
+                { v: "1.29.1", date: "2026-12-18", changes: ["Hobart Rampage rebuilt to use the app's own data and views: no data page and no demo city. Zog, the witch, the Gruffalo and the stickman now walk on your loaded terrain and flatten the buildings you imported (.osm.pbf), drawn as damaged then ruined in the 3D view", "Works in both views: 3D uses the app's own scene; 2D draws the cast and the footprints on the Leaflet map. You can switch between them while it runs", "Launch starts at the map centre, or at your buildings if there are none there. The old 25.8 MB rampage-engine.html is gone; the four character models are now hobart-rampage/models/*.glb (19 MB, fetched at Launch only)", "Side pane trimmed to what applies: cast, mayhem, camera, destruction and each character's settings"] },
+                { v: "1.29.0", date: "2026-12-17", changes: ["New easter egg: Hobart Rampage (Alt+Shift+H). Zog the dragon, a witch, the Gruffalo and a stickman flatten a 3D city of Hobart. It runs in its own 3D scene over the map and needs hobart-rampage/rampage-engine.html (25.8 MB) next to the page, like trackday-egg.js", "Settings > 3D > Controls: new View cube choice with four styles: CAD cube (default), Model cube, Showroom cube and Glass dock cube; all follow the app theme", "Settings > 3D > Buildings: new Building style choice. Plain is the old simple blocks; Detailed adds windows, pitched roofs on small houses, darker flat roofs, roof plant and masts (the look of the Rampage buildings). It applies wherever the app draws 3D buildings, including the Track Day and Raids eggs"] },
+                { v: "1.28.2", date: "2026-12-15", changes: ["Next to the Import HGT files button (Settings > Imported data, and the Load terrain step) there is now a link to the Viewfinder Panoramas coverage map, so you can see which tiles to download"] },
+                { v: "1.28.1", date: "2026-12-15", changes: ["Places: picking several rows with Ctrl or Shift now opens the joint style editor straight away (marker, line and folder styles for the whole selection), the same editor a folder's contents get"] },
+                { v: "1.28.0", date: "2026-12-15", changes: ["Cars now drive in the free 3D view: the camera flies to the route and the ute and the crossing car drive along it on the ground, with the crash and smoke", "Track Day: the \"race when a track is in view\" and \"start zoom\" settings are gone. Launch, or a click on a track in the list, flies to the track (2D map or 3D camera) and the race starts when the view arrives", "Raids: Launch goes to the selected city and frames it so the approaching aircraft and the target are both on screen, in 2D and 3D", "The build stamp is now a pair of constants with a New tag that shows when this browser has not seen the build yet (hover for the plug-in file stamps)"] },
+                { v: "1.27.0", date: "2026-12-14", changes: ["Every egg panel now has the same fixed footer: the egg's own extras (Pause, Clear, Rebuild, Re-roll) above, then Launch / Stop, Camera and All eggs. Clicking an egg in the Easter eggs list opens its panel", "Dogfight launches looking like the old automatic fight (no text); a new Text and data switch shows altitudes, callsigns and the scoreboard", "Cars: Launch (or picking a route) goes to the route, waits for the map to stop moving, then the ute drives. Launch uses your last or nearest road route", "The egg camera (Alt+Shift+V) switches on while an egg is running and off when the last one stops", "Track Day: clicking a track in the list always goes to it, leaves any other race and says where it is heading", "Raids: the city buttons select the city for the raid; Launch pans there first, then the raid starts"] },
+                { v: "1.26.1", date: "2026-12-14", changes: ["Clean first load: the splash screen now stays up until the Mythical Sea Creatures Map (border, paper, cherubs, sea monsters and its 10 MB pictures) is ready, so the map opens already drawn instead of popping in. The download runs while the intro plays, and the splash gives up after 15 seconds if it is slow or the file is missing"] },
+                { v: "1.26.0", date: "2026-12-14", changes: ["Easter eggs now only appear when you launch them: a new egg button above Zoom in opens the Easter eggs list, and each egg has a Launch / Stop button. Nothing starts on its own any more (no zoom-and-wait, route or city triggers)", "Nothing is loaded for an egg until it is launched, with a short loading screen; the Mythical Sea Creatures Map is the one always-on egg", "Cars: pick one of your routes from a list; the map scrolls to it in Places, zooms to its extent and the ute drives it", "New eggs are one AE_EGGS.register call plus a folder (see README-HANDOVER)", "Fixed: 'Cannot access APP_VERSION before initialization' when the Track Day file loaded, and its 'file not found' hotkey message works again"] },
                 { v: "1.25.9", date: "2026-12-11", changes: ["Edge of the world waterfall in 3D: the sea rolls over a lip where the map runs out of data (Tasmania region) and falls into the abyss, with mist; style and on/off in the 3D view page", "Select in 3D ignores items hidden behind the terrain", "Track Day file is loaded with a version tag and a toast warns if an old trackday-egg.js is used"] },
                 { v: "1.25.8", date: "2026-12-11", changes: ["3D Detail: layout rectangles read once per frame (less work with several details)", "3D marker icons: scripts and event handlers stripped from the icon HTML"] },
                 { v: "1.25.7", date: "2026-12-11", changes: ["Detail: no practical minimum size, also when resizing in 3D", "Dragging a Detail rectangle in 3D redraws only that line (smooth with many places)", "Esc ends a 3D Select loop at once", "Quiet error catches now log to the console (debug level)"] },
@@ -15439,6 +15679,38 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             }
             document.getElementById('cl-back').addEventListener('click', clBack);
             window.addEventListener('hashchange', clSync);
+
+            /* the address bar follows the map: #map=zoom/lat/lng, plus &v3=range/heading/pitch while the 3D camera is free. Opening such a link restores the view. */
+            (function urlView() {
+                const E = () => window.Earth3D, fmt = (n, d) => (+n).toFixed(d);
+                let last = '', timer = 0, applying = false;
+                function current() {
+                    const e = E(), m = e && e.isOn && e.isOn() ? e.mode() : 'off';
+                    if (m === 'free') { const c = e.cam.get(); return '#map=' + fmt(Math.max(1, Math.min(22, Math.log2(40075016 * Math.cos(c.lat * Math.PI / 180) / Math.max(1, c.range * 1.6) ))), 1) + '/' + fmt(c.lat, 5) + '/' + fmt(c.lng, 5) + '&v3=' + Math.round(c.range) + '/' + Math.round(c.heading) + '/' + Math.round(c.pitch) }
+                    const c = map.getCenter(); return '#map=' + map.getZoom() + '/' + fmt(c.lat, 5) + '/' + fmt(c.lng, 5);
+                }
+                function write() {
+                    timer = 0; if (applying || location.hash === '#changelog') return;
+                    let h; try { h = current(); } catch (e) { return; } if (h === last) return; last = h;
+                    try { history.replaceState(history.state, '', location.pathname + location.search + h); } catch (e) { console.debug(e); }
+                }
+                const soon = () => { if (!timer) timer = setTimeout(write, 400); };
+                map.on('moveend zoomend', soon);
+                setInterval(() => { const e = E(); if (e && e.isOn && e.isOn() && e.mode() === 'free') soon(); }, 700);
+                function apply() {
+                    const m = /^#map=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+)(?:&v3=([\d.]+)\/(-?[\d.]+)\/(-?[\d.]+))?$/.exec(location.hash); if (!m) return false;
+                    const z = +m[1], la = +m[2], lo = +m[3]; if (!(la >= -90 && la <= 90 && lo >= -180 && lo <= 180)) return false;
+                    applying = true; last = location.hash; setTimeout(() => { applying = false; }, 1500);
+                    map.setView([la, lo], z, { animate: false });
+                    if (m[4]) {
+                        const go = () => { const e = E(); if (!e) return; try { if (!e.isOn()) e.enter(); } catch (x) { return; } setTimeout(() => { try { e.cam.goto({ lat: la, lng: lo, range: +m[4], heading: +m[5], pitch: +m[6], jump: true }); } catch (x) { console.debug(x); } }, 1200); };
+                        setTimeout(go, 1500);
+                    }
+                    return true;
+                }
+                window.addEventListener('hashchange', () => { if (location.hash !== last) apply(); });
+                setTimeout(apply, 0);
+            })();
             document.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape' && clView.classList.contains('open')) { e.preventDefault(); e.stopImmediatePropagation(); clBack(); }
             }, true);

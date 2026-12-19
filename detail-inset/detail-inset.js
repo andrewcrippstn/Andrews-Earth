@@ -360,11 +360,11 @@ function tick3() { ov3raf = 0; FR.ov = FR.map = null; if (insts.size && e3dMode(
 /* ---------- the Detail tool ---------- */
 let toolOn = false, drawing = null;
 const tools = document.getElementById('map-tools'), anchor = document.getElementById('tool-polygon');
-const btn = document.createElement('button'); btn.className = 'map-tool'; btn.id = 'tool-detail'; btn.dataset.noNorth = '1'; btn.title = 'Drag a rectangle to magnify it in an enlarged detail box';
-btn.innerHTML = '<i class="dt-ic"></i> Detail'; btn.title = 'Detail: drag a rectangle to get an enlarged map of that area'; btn.setAttribute('aria-label', 'Detail');
+const btn = document.createElement('button'); btn.className = 'map-tool'; btn.id = 'tool-detail'; btn.dataset.noNorth = '1';
+btn.innerHTML = '<i class="dt-ic"></i><span class="nm">Detail</span>'; btn.setAttribute('aria-label', 'Detail'); btn.setAttribute('aria-pressed', 'false');
 if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(btn, anchor.nextSibling); else if (tools) tools.appendChild(btn);
-function toolStart() { toolOn = true; btn.classList.add('active'); mapAreaEl.classList.add('dt-drawing'); showToast('Drag a rectangle on the map to magnify it (Esc cancels)', 'fa-magnifying-glass-plus'); }
-function toolStop() { toolOn = false; btn.classList.remove('active'); mapAreaEl.classList.remove('dt-drawing'); if (drawing) { map.removeLayer(drawing.prev); drawing = null; } }
+function toolStart() { toolOn = true; btn.classList.add('active'); btn.setAttribute('aria-pressed', 'true'); mapAreaEl.classList.add('dt-drawing'); showToast('Drag a rectangle on the map to magnify it (Esc cancels)', 'fa-magnifying-glass-plus'); }
+function toolStop() { toolOn = false; btn.classList.remove('active'); btn.setAttribute('aria-pressed', 'false'); mapAreaEl.classList.remove('dt-drawing'); if (drawing) { map.removeLayer(drawing.prev); drawing = null; } }
 btn.addEventListener('click', e => { e.stopPropagation(); if (toolOn) toolStop(); else { if (AEH.cancelTools) { try { AEH.cancelTools(); } catch (e) { console.debug(e); } } else document.querySelectorAll('.map-tool.active').forEach(b => { if (b !== btn) b.click(); }); document.querySelectorAll('.map-tool.active').forEach(b => { if (b !== btn) b.classList.remove('active'); }); toolStart(); } });
 document.addEventListener('click', e => { const t = e.target.closest && e.target.closest('.map-tool'); if (toolOn && t && t !== btn) toolStop(); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && toolOn) toolStop(); });
