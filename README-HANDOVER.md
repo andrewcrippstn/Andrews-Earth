@@ -230,3 +230,7 @@ After any code change: update the changelog (top entry, never edit past entries)
 - Earth3D parser now also keeps drivable highways (`rStart/rCls/rCoords`, transferred from the worker and stored in IndexedDB with `names`); `osm.roads`; `Earth3D.buildings.roads(lat,lng,rM)`. Nothing draws them in the normal map: rampage-sim.js `buildRoads()` builds them in its own group only while running. Old stored data has no roads until the .osm.pbf is loaded again.
 - `name` is now in the parser WANT set.
 - EggFocus ground rings use depthTest (so they pass behind the monster) with polygonOffset.
+
+## 1.29.12–1.29.17 notes
+- 1.29.13 URL hash `#map=z/lat/lng` (+ `&v3=range/heading/pitch` in free 3D). 1.29.14/15 persistent-storage banner `#persist-banner` (X hides forever, localStorage `ae.persistBannerDismissed`).
+- 1.29.16/17 PBF reader: the worker posts a heartbeat first; road node ids are collected in typed arrays (capped at 8e6) and merged into the pass-3 id list. `Earth3D.ver` must equal APP_VERSION: index.html warns if the earth3d folder is stale (bump `ver` with APP_VERSION).

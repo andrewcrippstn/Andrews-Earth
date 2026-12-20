@@ -1526,11 +1526,14 @@ function osmParserFactory() {
         } finally { ws.forEach(w => w.terminate()); URL.revokeObjectURL(url); }
     }
     const parse = async function parse(file, progress, opts) {
-        const tk = !!(opts && opts.tracks), trackWays = [], roadWays = [];                       // opts.tracks: also collect race track ways (for the Track Day egg) in the same passes
+        const tk = !!(opts && opts.tracks), trackWays = [];
+        let rBuf = new Float64Array(1 << 20), rn = 0, wOff = new Uint32Array(1 << 15), wCls = new Uint8Array(1 << 15), wn = 0;      // street node ids in one growing typed array (a JS array per way is far slower on a big file)
+        const roadPush = (b, ra, rz, rc) => { if (rn > 8e6) return; if (wn + 2 >= wOff.length) { const o = new Uint32Array(wOff.length * 2); o.set(wOff); wOff = o; const c = new Uint8Array(wCls.length * 2); c.set(wCls); wCls = c; } wOff[wn] = rn; wCls[wn++] = rc; let acc = 0; packed(b, ra, rz, x => { acc += zz(x); if (rn >= rBuf.length) { const n = new Float64Array(rBuf.length * 2); n.set(rBuf); rBuf = n; } rBuf[rn++] = acc; }); wOff[wn] = rn; };                       // opts.tracks: also collect race track ways (for the Track Day egg) in the same passes
         const T = { p1: 0, p2: 0, p3: 0, build: 0 }; let t0 = performance.now(), done = 0, lastYield = performance.now(), lastMsg = 0; const total = file.size * 3;
         const tick = async (txt) => { const n = performance.now(); if (n - lastMsg > 150) { lastMsg = n; progress(txt + ' ' + Math.min(99, Math.round(done / total * 100)) + '%'); } if (n - lastYield > 60) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); } };
         const bWays = [], bRels = [], memberIds = new Set(), needArr = [], wayRefs = new Map(), infos = [], list = []; let sorted = false;
         for await (const bl of blobs(file)) {                                   // block list (headers only). The file header says whether the file is sorted nodes, then ways, then relations
+            if (bl.size && (list.length & 63) === 0) await tick('Reading buildings\u2026');      // the block list of a big file can take a while: keep the progress alive
             if (bl.type === 'OSMData') list.push(bl);
             else { if (bl.type === 'OSMHeader') { try { const hb = await bytes(file, bl.start, bl.size); walk(hb, 0, hb.length, (f, wt, v, s, e) => { if (f === 5 && wt === 2 && U8.decode(hb.subarray(s, e)) === 'Sort.Type_then_ID') sorted = true; }); } catch (e) { console.debug(e); } } done += bl.size; }
         }
@@ -1562,7 +1565,7 @@ function osmParserFactory() {
                     info.ways = true; const w = wayHead(data, s, e), fl = wayFlags(data, w.ks, w.ke, blk.bsid, blk.hsid, tk ? blk.lsid : -1);
                     if (fl & 1) { const tags = tagsOf(data, blk.strs, w.ks, w.ke, w.vs, w.ve); if (isB(tags)) { const refs = refsOf(data, w.ra, w.rz); bWays.push({ id: w.id, tags, refs }); for (const r of refs) needArr.push(r); } }
                     if (twoPhase && memberIds.size && memberIds.has(w.id)) { const refs = refsOf(data, w.ra, w.rz); wayRefs.set(w.id, refs); for (const r of refs) needArr.push(r); }
-                    if (fl & 2 && blk.hsid >= 0) { const rc = roadClass(data, w.ks, w.ke, w.vs, w.ve, blk.hsid, blk.strs); if (rc >= 0) { const refs = refsOf(data, w.ra, w.rz); if (refs.length >= 2) { roadWays.push({ rc, refs }); for (const r of refs) needArr.push(r); } } }
+                    if (fl & 2 && blk.hsid >= 0) { const rc = roadClass(data, w.ks, w.ke, w.vs, w.ve, blk.hsid, blk.strs); if (rc >= 0) roadPush(data, w.ra, w.rz, rc); }
                     if (tk && fl & 6 && (blk.rsid >= 0 || blk.tsid >= 0) && trackLike(data, w.ks, w.ke, w.vs, w.ve, blk.hsid, blk.rsid, blk.lsid, blk.tsid)) { const t = allTags(data, blk.strs, w.ks, w.ke, w.vs, w.ve); if (isTrack(t)) { const refs = refsOf(data, w.ra, w.rz); if (refs.length >= 2) { trackWays.push({ refs, tags: t }); for (const r of refs) needArr.push(r); } } }
                 }
                 else if (f === 4 && wt === 2 && !twoPhase) { const r = relOf(data, s, e, blk.strs); if (r.tags.type === 'multipolygon' && r.tags.building && r.tags.building !== 'no') { bRels.push(r); r.members.forEach(m => memberIds.add(m.id)); } }
@@ -1579,7 +1582,7 @@ function osmParserFactory() {
             }
         } else done += file.size;
         T.p2 = performance.now() - t0; t0 = performance.now();
-        const NI0 = Float64Array.from(needArr); needArr.length = 0; NI0.sort(); let nu = 0;      // the node ids we need, sorted and unique: lookups are a binary search or a merge, no hash table
+        const NI0 = new Float64Array(needArr.length + rn); NI0.set(needArr); NI0.set(rBuf.subarray(0, rn), needArr.length); needArr.length = 0; NI0.sort(); let nu = 0;      // the node ids we need, sorted and unique: lookups are a binary search or a merge, no hash table
         for (let i = 0; i < NI0.length; i++) if (i === 0 || NI0[i] !== NI0[i - 1]) NI0[nu++] = NI0[i];
         const NI = NI0.subarray(0, nu), lat = new Float64Array(nu).fill(NaN), lon = new Float64Array(nu).fill(NaN);
         let hint = -2; const idxOf = r => { const h = hint + 1; if (h >= 0 && h < nu && NI[h] === r) { hint = h; return h; } const i = lowerBound(NI, r, nu); if (i < nu && NI[i] === r) { hint = i; return i; } return -1; };      // rings mostly list consecutive ids
@@ -1612,14 +1615,14 @@ function osmParserFactory() {
         ringStart[nr] = v; T.build = performance.now() - t0;
         const names = {}; bs.forEach((b, i) => { if (b.name) names[i] = b.name; });
         let nrun = 0, npt = 0; const runs = [];      // streets: runs of consecutive nodes that were found, [class, lat, lon, lat, lon, ...]
-        for (const w of roadWays) { let run = []; const flush = () => { if (run.length >= 4) { runs.push([w.rc, run]); nrun++; npt += run.length; } run = []; }; for (const q of w.refs) { const i = idxOf(q); if (i >= 0 && lat[i] === lat[i]) run.push(lat[i], lon[i]); else flush(); } flush(); }
+        for (let wi = 0; wi < wn; wi++) { let run = []; const flush = () => { if (run.length >= 4) { runs.push([wCls[wi], run]); nrun++; npt += run.length; } run = []; }; for (let ri = wOff[wi]; ri < wOff[wi + 1]; ri++) { const q = rBuf[ri]; const i = idxOf(q); if (i >= 0 && lat[i] === lat[i]) run.push(lat[i], lon[i]); else flush(); } flush(); }
         const rStart = new Uint32Array(nrun + 1), rCls = new Uint8Array(nrun), rCoords = new Float64Array(npt); { let a = 0; runs.forEach(([c, p], i) => { rStart[i] = a; rCls[i] = c; rCoords.set(p, a); a += p.length; }); rStart[nrun] = a; }
         return { ringStart, owner, hole, coords, id, h, mh, col, names, rStart, rCls, rCoords, timing: T, ways };
     };
     parse.nodes = scanNodes; return parse;
 }
 function osmWorkerSource() {
-    return 'const parse=(' + osmParserFactory.toString() + ')();self.onmessage=async e=>{try{const r=await parse(e.data.file,m=>self.postMessage({p:m}),{tracks:!!e.data.tracks,cores:e.data.cores});' +
+    return 'const parse=(' + osmParserFactory.toString() + ')();self.onmessage=async e=>{self.postMessage({p:\'Reading buildings\u2026 0%\'});try{const r=await parse(e.data.file,m=>self.postMessage({p:m}),{tracks:!!e.data.tracks,cores:e.data.cores});' +
         'self.postMessage({done:r},[r.ringStart.buffer,r.owner.buffer,r.hole.buffer,r.coords.buffer,r.id.buffer,r.h.buffer,r.mh.buffer,r.col.buffer,r.rStart.buffer,r.rCls.buffer,r.rCoords.buffer]);}catch(err){self.postMessage({err:String(err&&err.message||err)});}}';
 }
 async function parseOsm(file, progress, opts) {
@@ -1633,7 +1636,7 @@ async function parseOsm(file, progress, opts) {
                 w.onmessage = e => { heard = true; if (e.data.p) progress(e.data.p); else if (e.data.done) ok(e.data.done); else if (e.data.err) { parserFailed = true; bad(new Error(e.data.err)); } };
                 w.onerror = ev => bad(new Error(ev.message || 'worker failed')); w.postMessage({ file, tracks: !!(opts && opts.tracks), cores: window.__osmCores });
             });
-        } catch (e) { if (parserFailed) throw e; console.warn('earth3d: worker unavailable, reading on the main thread', e); }
+        } catch (e) { if (parserFailed) throw e; console.warn('earth3d v1.29.17: worker unavailable, reading on the main thread', e); }
         finally { if (w) w.terminate(); if (url) URL.revokeObjectURL(url); }
     }
     return osmParserFactory()(file, progress, opts);
@@ -2225,6 +2228,7 @@ const camApi = {
 
 /* ============================ public API ============================ */
 window.Earth3D = {
+    ver: '1.29.17',      // index.html compares this with APP_VERSION: a stale earth3d folder beside a newer index.html is reported
     overlay: overlayApi, cam: camApi, buildings: buildingsApi, look: lookApi,
     refreshPlaces: (id) => { try {       // 1.25.7: with an id only that one line is rebuilt (the Detail rectangle follows the pointer); without, all places
         if (id == null || !placeGroup) { syncPlaces(true); return; }

@@ -1427,7 +1427,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         <script>
 /* BUILD STAMP: on EVERY code change set BUILD_STAMP to the current local time (YYYY-MM-DD HH:MM:SS, Australia/Hobart).
    If no clock is available set BUILD_STAMP = 'unknown' and increment BUILD_VERSION; with a clock set BUILD_VERSION = null. */
-const BUILD_STAMP   = '2026-12-20 14:24:05'; // BUILD_STAMP
+const BUILD_STAMP   = '2026-12-21 08:42:30'; // BUILD_STAMP
 const BUILD_VERSION = null;                  // BUILD_VERSION
 const BUILD_NOTE    = 'AI had no clock access — version bumped.';
 /* Display only: the page never works the stamp out itself. showBuild() fills the footer from the constants of THIS file and adds a "New" tag
@@ -15241,8 +15241,10 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-                        const APP_VERSION = "1.29.15";
+                        const APP_VERSION = "1.29.17";
             const CHANGELOG = [
+                { v: "1.29.17", date: "2026-12-21", changes: ["Loading a .osm.pbf: if the earth3d folder beside index.html is older than index.html (the cause of the endless 'Reading buildings… 0%' followed by 'the reader thread did not start'), a message now says so and names both versions. Street collection is also capped lower so a regional file cannot exhaust memory"] },
+                { v: "1.29.16", date: "2026-12-21", changes: ["Loading a .osm.pbf: the reader thread now reports in the moment it starts, so a slow read of a big file is no longer mistaken for a dead worker (which restarted it on the main thread). Street collection is much lighter on memory and time, and the progress keeps moving while the block list is read."] },
                 { v: "1.29.15", date: "2026-12-20", changes: ["Persistent-storage banner: now just the button and an X; the explanation shows on hover and the X hides it forever."] },
                 { v: "1.29.14", date: "2026-12-20", changes: ["A small banner offers to request persistent storage (so saved places and map tiles are not cleared by the browser) until it is granted or dismissed; The message shows on hover and the X hides it for good."] },
                 { v: "1.29.13", date: "2026-12-20", changes: ["The address bar now follows the map: #map=zoom/lat/lng (plus &v3=range/heading/pitch in the free 3D view). Opening or pasting such a link goes to that spot, switching on 3D if it has a 3D camera."] },
@@ -15683,6 +15685,7 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             window.addEventListener('hashchange', clSync);
 
             /* small banner asking for persistent storage (once the app has settled) until it is granted or dismissed */
+            (function e3Stale() { setTimeout(() => { try { const E = window.Earth3D; if (E && E.ver !== APP_VERSION) { const m = 'The earth3d folder is ' + (E.ver ? 'v' + E.ver : 'older than v1.29.17') + ' but index.html is v' + APP_VERSION + ': copy the whole project folder over the old one (an old earth3d.js is why buildings will not load), then press Ctrl+F5.'; console.error(m); showToast(m, 'fa-triangle-exclamation', { error: true }); } } catch (e) { console.debug(e); } }, 4000); })();
             (function persistBanner() {
                 const KEY = 'ae.persistBannerDismissed';
                 const st = navigator.storage; if (!(st && st.persist && st.persisted)) return;
