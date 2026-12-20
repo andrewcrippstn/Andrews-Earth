@@ -1427,7 +1427,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         <script>
 /* BUILD STAMP: on EVERY code change set BUILD_STAMP to the current local time (YYYY-MM-DD HH:MM:SS, Australia/Hobart).
    If no clock is available set BUILD_STAMP = 'unknown' and increment BUILD_VERSION; with a clock set BUILD_VERSION = null. */
-const BUILD_STAMP   = '2026-12-20 07:42:13'; // BUILD_STAMP
+const BUILD_STAMP   = '2026-12-20 14:24:05'; // BUILD_STAMP
 const BUILD_VERSION = null;                  // BUILD_VERSION
 const BUILD_NOTE    = 'AI had no clock access — version bumped.';
 /* Display only: the page never works the stamp out itself. showBuild() fills the footer from the constants of THIS file and adds a "New" tag
@@ -15241,8 +15241,10 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-                        const APP_VERSION = "1.29.13";
+                        const APP_VERSION = "1.29.15";
             const CHANGELOG = [
+                { v: "1.29.15", date: "2026-12-20", changes: ["Persistent-storage banner: now just the button and an X; the explanation shows on hover and the X hides it forever."] },
+                { v: "1.29.14", date: "2026-12-20", changes: ["A small banner offers to request persistent storage (so saved places and map tiles are not cleared by the browser) until it is granted or dismissed; The message shows on hover and the X hides it for good."] },
                 { v: "1.29.13", date: "2026-12-20", changes: ["The address bar now follows the map: #map=zoom/lat/lng (plus &v3=range/heading/pitch in the free 3D view). Opening or pasting such a link goes to that spot, switching on 3D if it has a 3D camera."] },
                 { v: "1.29.12", date: "2026-12-20", changes: ["Rampage: the DESTROYED banner now sits above everything in 2D, and no longer shows the \"/ total\"."] },
                 { v: "1.29.11", date: "2026-12-20", changes: ["Rampage: streets are drawn again (asphalt with lane markings and street lights) but only while a Rampage is running. The map reader now keeps the roads from the .osm.pbf (drivable classes only); re-load your .osm.pbf once so they are stored. Settings > Look has Streets and Street lights toggles.", "Rampage: the DESTROYED banner is centred on the visible map whether the egg side panel is open or closed.", "Rampage: the hover/selection ring on the ground now sits behind the monster instead of over the top of it.", "Building names from the map data now reach the Destroying: / Burning: line (they were being dropped)."] },
@@ -15679,6 +15681,32 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             }
             document.getElementById('cl-back').addEventListener('click', clBack);
             window.addEventListener('hashchange', clSync);
+
+            /* small banner asking for persistent storage (once the app has settled) until it is granted or dismissed */
+            (function persistBanner() {
+                const KEY = 'ae.persistBannerDismissed';
+                const st = navigator.storage; if (!(st && st.persist && st.persisted)) return;
+                let dismissed = 0; try { dismissed = +localStorage.getItem(KEY) || 0; } catch (e) { /* storage blocked */ }
+                if (dismissed) return;   // closed with the X: never again
+                st.persisted().then(already => {
+                    if (already) return;
+                    setTimeout(() => {
+                        const css = document.createElement('style');
+                        css.textContent = '#persist-banner{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:3000;display:flex;align-items:center;gap:10px;max-width:min(560px,calc(100vw - 24px));padding:6px;border-radius:12px;background:var(--surface,#fff);color:var(--text,#222);border:1px solid var(--border,#ccd);box-shadow:0 4px 18px rgba(0,0,0,.28);font-size:.82rem;line-height:1.3}#persist-banner span{flex:1}#persist-banner button{border:0;border-radius:8px;padding:6px 10px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}#persist-banner .pb-go{background:var(--accent-fill,#2563eb);color:#fff}#persist-banner .pb-no{background:transparent;color:inherit;opacity:.7;padding:6px 8px}#persist-banner .pb-no:hover{opacity:1}@media(max-width:560px){#persist-banner{flex-wrap:wrap}}';
+                        document.head.appendChild(css);
+                        const b = document.createElement('div'); b.id = 'persist-banner'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Storage');
+                        b.innerHTML = '<button type="button" class="pb-go">Request persistent storage</button><button type="button" class="pb-no" aria-label="Don\u2019t show this again" title="Don\u2019t show this again">\u2715</button>'; b.title = 'Keep your saved places and map tiles: ask the browser not to clear this site\u2019s data.';
+                        const close = (remember) => { if (remember) { try { localStorage.setItem(KEY, String(Date.now())); } catch (e) { /* ignore */ } } b.remove(); css.remove(); };
+                        b.querySelector('.pb-no').addEventListener('click', () => close(true));
+                        b.querySelector('.pb-go').addEventListener('click', async () => {
+                            let ok = false; try { ok = await st.persist(); } catch (e) { console.debug(e); }
+                            showToast(ok ? 'Persistent storage granted' : 'The browser did not grant persistent storage. It may ask again later, or you can allow it in the site settings.', ok ? 'fa-check' : 'fa-info-circle');
+                            close(false);
+                        });
+                        document.body.appendChild(b);
+                    }, 6000);
+                }).catch(() => { });
+            })();
 
             /* the address bar follows the map: #map=zoom/lat/lng, plus &v3=range/heading/pitch while the 3D camera is free. Opening such a link restores the view. */
             (function urlView() {
