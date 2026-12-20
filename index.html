@@ -1180,6 +1180,16 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 .ph-row{gap:10px;padding:5px 7px}.ph-row.sel{background:var(--accent-soft);border-color:var(--accent-border)}
 .ph-row .fx-label{white-space:normal;word-break:break-word}
 </style>
+
+    <style>
+        #file-wait{position:fixed;inset:0;z-index:100000;display:none;align-items:center;justify-content:center;background:rgba(15,18,14,.55);backdrop-filter:grayscale(.8);cursor:progress;font:500 .95rem system-ui,sans-serif;color:#fff}
+        #file-wait.on{display:flex}
+        #file-wait .fw-box{background:rgba(25,30,22,.92);padding:16px 22px;border-radius:12px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.4);max-width:80vw}
+        #file-wait .fw-sp{width:22px;height:22px;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:fwspin .8s linear infinite;flex:none}
+        #file-wait small{display:block;opacity:.7;font-weight:400;margin-top:2px}
+        @keyframes fwspin{to{transform:rotate(360deg)}}
+        @media (prefers-reduced-motion:reduce){#file-wait .fw-sp{animation-duration:3s}}
+    </style>
 </head>
 <body>
 <!-- BUILD-EMBED: build-single.py puts the plug-in files here (single-file build only) -->
@@ -1427,7 +1437,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         <script>
 /* BUILD STAMP: on EVERY code change set BUILD_STAMP to the current local time (YYYY-MM-DD HH:MM:SS, Australia/Hobart).
    If no clock is available set BUILD_STAMP = 'unknown' and increment BUILD_VERSION; with a clock set BUILD_VERSION = null. */
-const BUILD_STAMP   = '2026-12-21 08:42:30'; // BUILD_STAMP
+const BUILD_STAMP   = '2026-12-21 09:29:41'; // BUILD_STAMP
 const BUILD_VERSION = null;                  // BUILD_VERSION
 const BUILD_NOTE    = 'AI had no clock access — version bumped.';
 /* Display only: the page never works the stamp out itself. showBuild() fills the footer from the constants of THIS file and adds a "New" tag
@@ -15241,8 +15251,10 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-                        const APP_VERSION = "1.29.17";
+                        const APP_VERSION = "1.29.19";
             const CHANGELOG = [
+                { v: "1.29.19", date: "2026-12-21", changes: ["Opening a file dialog: some browsers take many seconds to show it, so the app now dims and says 'Waiting for the file picker…' (with a spinner) from the click until the picker closes, a file is chosen or the dialog is cancelled; Esc or a click on the message dismisses it", "Settings > 3D > Building style now defaults to Detailed (a Plain that was never chosen on purpose is moved over; a deliberate choice is kept)", "Loading a .osm.pbf: while the blocks are being listed the text shows only the listing percentage and how many blocks were found, instead of an overall 0%"] },
+                { v: "1.29.18", date: "2026-12-21", changes: ["Loading a .osm.pbf: the progress text now names the step it is on (listing blocks, relations, ways, sorting ids, nodes, building) and the block listing shows its own percentage, so a slow or stuck step is visible"] },
                 { v: "1.29.17", date: "2026-12-21", changes: ["Loading a .osm.pbf: if the earth3d folder beside index.html is older than index.html (the cause of the endless 'Reading buildings… 0%' followed by 'the reader thread did not start'), a message now says so and names both versions. Street collection is also capped lower so a regional file cannot exhaust memory"] },
                 { v: "1.29.16", date: "2026-12-21", changes: ["Loading a .osm.pbf: the reader thread now reports in the moment it starts, so a slow read of a big file is no longer mistaken for a dead worker (which restarted it on the main thread). Street collection is much lighter on memory and time, and the progress keeps moving while the block list is read."] },
                 { v: "1.29.15", date: "2026-12-20", changes: ["Persistent-storage banner: now just the button and an X; the explanation shows on hover and the X hides it forever."] },
@@ -15685,7 +15697,24 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             window.addEventListener('hashchange', clSync);
 
             /* small banner asking for persistent storage (once the app has settled) until it is granted or dismissed */
-            (function e3Stale() { setTimeout(() => { try { const E = window.Earth3D; if (E && E.ver !== APP_VERSION) { const m = 'The earth3d folder is ' + (E.ver ? 'v' + E.ver : 'older than v1.29.17') + ' but index.html is v' + APP_VERSION + ': copy the whole project folder over the old one (an old earth3d.js is why buildings will not load), then press Ctrl+F5.'; console.error(m); showToast(m, 'fa-triangle-exclamation', { error: true }); } } catch (e) { console.debug(e); } }, 4000); })();
+            (function e3Stale() { setTimeout(() => { try { const E = window.Earth3D; if (E && E.ver !== APP_VERSION) { const m = 'The earth3d folder is ' + (E.ver ? 'v' + E.ver : 'older than v1.29.19') + ' but index.html is v' + APP_VERSION + ': copy the whole project folder over the old one (an old earth3d.js is why buildings will not load), then press Ctrl+F5.'; console.error(m); showToast(m, 'fa-triangle-exclamation', { error: true }); } } catch (e) { console.debug(e); } }, 4000); })();
+            (function filePickerWait() {      // some browsers need many seconds to open the file dialog: dim the app and say so until it closes
+            const ov = document.createElement('div'); ov.id = 'file-wait'; ov.setAttribute('role', 'status'); ov.setAttribute('aria-live', 'polite');
+            ov.innerHTML = '<div class="fw-box"><div class="fw-sp"></div><div>Waiting for the file picker…<small>Your browser is opening it. Click or press Esc to dismiss.</small></div></div>';
+            document.body.appendChild(ov);
+            let showT = 0, failT = 0, blurred = false;
+            const hide = () => { clearTimeout(showT); clearTimeout(failT); ov.classList.remove('on'); blurred = false; };
+            const show = () => { clearTimeout(showT); clearTimeout(failT); blurred = false; showT = setTimeout(() => ov.classList.add('on'), 120); failT = setTimeout(hide, 120000); };
+            const nativeClick = HTMLInputElement.prototype.click, nativePick = HTMLInputElement.prototype.showPicker;
+            HTMLInputElement.prototype.click = function () { if (this.type === 'file') show(); return nativeClick.apply(this, arguments); };
+            if (nativePick) HTMLInputElement.prototype.showPicker = function () { if (this.type === 'file') show(); return nativePick.apply(this, arguments); };
+            document.addEventListener('click', e => { const t = e.target; if (t && t.type === 'file' && t.tagName === 'INPUT') show(); }, true);      // a visible <input type=file> or a label that opens one
+            document.addEventListener('change', e => { if (e.target && e.target.type === 'file') hide(); }, true);
+            document.addEventListener('cancel', e => { if (e.target && e.target.type === 'file') hide(); }, true);      // Chrome, Edge, Firefox: the dialog was cancelled
+            window.addEventListener('blur', () => { if (ov.classList.contains('on') || showT) blurred = true; });      // the dialog took the focus
+            window.addEventListener('focus', () => { if (blurred) setTimeout(hide, 250); });      // ... and gave it back (older browsers have no cancel event)
+            ov.addEventListener('click', hide); document.addEventListener('keydown', e => { if (e.key === 'Escape' && ov.classList.contains('on')) hide(); });
+        })();
             (function persistBanner() {
                 const KEY = 'ae.persistBannerDismissed';
                 const st = navigator.storage; if (!(st && st.persist && st.persisted)) return;

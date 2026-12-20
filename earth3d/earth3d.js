@@ -22,7 +22,8 @@ const angDiff = (a, b) => { let d = (b - a) % (2 * Math.PI); if (d > Math.PI) d 
 
 /* ---------- preferences ---------- */
 const PREF_KEY = 'ae.e3d.prefs';
-const P = Object.assign({ exag: 1, places: true, imagery: 'map', shade: 0.55, detail: 380, haze: true, buildings: true, bRange: 3000, bScale: 1, bStyle: 'plain', tileMB: 300, prefetch: true }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
+const P = Object.assign({ exag: 1, places: true, imagery: 'map', shade: 0.55, detail: 380, haze: true, buildings: true, bRange: 3000, bScale: 1, bStyle: 'detailed', tileMB: 300, prefetch: true }, (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
+if (!P.bStyleSet && P.bStyle === 'plain') P.bStyle = 'detailed';      // 1.29.19: Detailed is the default; a Plain that was only ever the old default is moved over, a deliberate choice (bStyleSet) is kept
 const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(P)); } catch (e) { console.debug(e); } };
 
 /* ---------- three.js loader ---------- */
@@ -1530,14 +1531,14 @@ function osmParserFactory() {
         let rBuf = new Float64Array(1 << 20), rn = 0, wOff = new Uint32Array(1 << 15), wCls = new Uint8Array(1 << 15), wn = 0;      // street node ids in one growing typed array (a JS array per way is far slower on a big file)
         const roadPush = (b, ra, rz, rc) => { if (rn > 8e6) return; if (wn + 2 >= wOff.length) { const o = new Uint32Array(wOff.length * 2); o.set(wOff); wOff = o; const c = new Uint8Array(wCls.length * 2); c.set(wCls); wCls = c; } wOff[wn] = rn; wCls[wn++] = rc; let acc = 0; packed(b, ra, rz, x => { acc += zz(x); if (rn >= rBuf.length) { const n = new Float64Array(rBuf.length * 2); n.set(rBuf); rBuf = n; } rBuf[rn++] = acc; }); wOff[wn] = rn; };                       // opts.tracks: also collect race track ways (for the Track Day egg) in the same passes
         const T = { p1: 0, p2: 0, p3: 0, build: 0 }; let t0 = performance.now(), done = 0, lastYield = performance.now(), lastMsg = 0; const total = file.size * 3;
-        const tick = async (txt) => { const n = performance.now(); if (n - lastMsg > 150) { lastMsg = n; progress(txt + ' ' + Math.min(99, Math.round(done / total * 100)) + '%'); } if (n - lastYield > 60) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); } };
-        const bWays = [], bRels = [], memberIds = new Set(), needArr = [], wayRefs = new Map(), infos = [], list = []; let sorted = false;
+        let stage = 'starting', listing = ''; const list = []; const tick = async (txt) => { const n = performance.now(); if (n - lastMsg > 150) { lastMsg = n; progress(listing ? txt + ' listing blocks ' + listing + ' (' + list.length + ' found)' : txt + ' ' + Math.min(99, Math.round(done / total * 100)) + '% (' + stage + ')'); } if (n - lastYield > 60) { await new Promise(r => setTimeout(r, 0)); lastYield = performance.now(); } };
+        const bWays = [], bRels = [], memberIds = new Set(), needArr = [], wayRefs = new Map(), infos = []; let sorted = false;
         for await (const bl of blobs(file)) {                                   // block list (headers only). The file header says whether the file is sorted nodes, then ways, then relations
-            if (bl.size && (list.length & 63) === 0) await tick('Reading buildings\u2026');      // the block list of a big file can take a while: keep the progress alive
+            listing = Math.round((bl.start + bl.size) / file.size * 100) + '%'; if ((list.length & 15) === 0) await tick('Reading buildings\u2026');      // the block list of a big file can take a while: keep the progress alive
             if (bl.type === 'OSMData') list.push(bl);
             else { if (bl.type === 'OSMHeader') { try { const hb = await bytes(file, bl.start, bl.size); walk(hb, 0, hb.length, (f, wt, v, s, e) => { if (f === 5 && wt === 2 && U8.decode(hb.subarray(s, e)) === 'Sort.Type_then_ID') sorted = true; }); } catch (e) { console.debug(e); } } done += bl.size; }
         }
-        let scanFrom = 0, relStart = list.length, twoPhase = false;                                                         // sorted file: the blocks before the node / way boundary hold only nodes, so pass 1 does not inflate them
+        listing = ''; let scanFrom = 0, relStart = list.length, twoPhase = false;                                                         // sorted file: the blocks before the node / way boundary hold only nodes, so pass 1 does not inflate them
         if (sorted && list.length > 2) {
             const memo = new Map(), kind = async i => { if (!memo.has(i)) memo.set(i, await peekKind(file, list[i])); return memo.get(i); }, nodeFirst = t => t === 1 || t === 2;
             let lo = 0, hi = list.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (nodeFirst(await kind(mid))) lo = mid + 1; else hi = mid; }
@@ -1548,16 +1549,16 @@ function osmParserFactory() {
                 if (l2 > scanFrom && l2 < list.length && (await kind(l2)) === 4 && (await kind(list.length - 1)) === 4) { relStart = l2; twoPhase = true; }
             }
         }
-        for (let i = 0; i < scanFrom; i++) { infos.push({ start: list[i].start, size: list[i].size, nodes: true, ways: false }); done += list[i].size; }
+        stage = 'sorted check'; for (let i = 0; i < scanFrom; i++) { infos.push({ start: list[i].start, size: list[i].size, nodes: true, ways: false }); done += list[i].size; }
         T.skipped = scanFrom; T.blocks = list.length; T.relFirst = twoPhase;
-        if (twoPhase) {                                                           // sorted file: the relations are the last blocks, read them FIRST: pass 1 then knows which ways are multipolygon members and pass 2 is not needed
+        stage = 'relations'; if (twoPhase) {                                                           // sorted file: the relations are the last blocks, read them FIRST: pass 1 then knows which ways are multipolygon members and pass 2 is not needed
             for await (const [bl, data] of pipe(list.slice(Math.max(scanFrom, relStart - 1)), b => bytes(file, b.start, b.size), 3)) {
                 const blk = block(data);
                 for (const [gs, ge] of blk.groups) walk(data, gs, ge, (f, wt, v, s, e) => { if (f === 4 && wt === 2) { const r = relOf(data, s, e, blk.strs); if (r.tags.type === 'multipolygon' && r.tags.building && r.tags.building !== 'no') { bRels.push(r); r.members.forEach(m => memberIds.add(m.id)); } } });
                 done += bl.size; await tick('Reading buildings…');
             }
         }
-        for await (const [bl, data] of pipe(list.slice(scanFrom, relStart), b => bytes(file, b.start, b.size), 3)) {   // pass 1: building ways and multipolygon relations; remember what each blob holds
+        stage = 'ways'; for await (const [bl, data] of pipe(list.slice(scanFrom, relStart), b => bytes(file, b.start, b.size), 3)) {   // pass 1: building ways and multipolygon relations; remember what each blob holds
             const blk = block(data), info = { start: bl.start, size: bl.size, nodes: false, ways: false };
             for (const [gs, ge] of blk.groups) walk(data, gs, ge, (f, wt, v, s, e) => {
                 if (f === 1 || f === 2) info.nodes = true;
@@ -1582,7 +1583,7 @@ function osmParserFactory() {
             }
         } else done += file.size;
         T.p2 = performance.now() - t0; t0 = performance.now();
-        const NI0 = new Float64Array(needArr.length + rn); NI0.set(needArr); NI0.set(rBuf.subarray(0, rn), needArr.length); needArr.length = 0; NI0.sort(); let nu = 0;      // the node ids we need, sorted and unique: lookups are a binary search or a merge, no hash table
+        stage = 'sorting ids'; await tick('Reading buildings…'); const NI0 = new Float64Array(needArr.length + rn); NI0.set(needArr); NI0.set(rBuf.subarray(0, rn), needArr.length); needArr.length = 0; NI0.sort(); let nu = 0;      // the node ids we need, sorted and unique: lookups are a binary search or a merge, no hash table
         for (let i = 0; i < NI0.length; i++) if (i === 0 || NI0[i] !== NI0[i - 1]) NI0[nu++] = NI0[i];
         const NI = NI0.subarray(0, nu), lat = new Float64Array(nu).fill(NaN), lon = new Float64Array(nu).fill(NaN);
         let hint = -2; const idxOf = r => { const h = hint + 1; if (h >= 0 && h < nu && NI[h] === r) { hint = h; return h; } const i = lowerBound(NI, r, nu); if (i < nu && NI[i] === r) { hint = i; return i; } return -1; };      // rings mostly list consecutive ids
@@ -1590,12 +1591,12 @@ function osmParserFactory() {
         const nodeInfos = infos.filter(i => i.nodes), done0 = done; let found = null;
         const cores = (opts && opts.cores) || (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2, K = Math.min(4, cores - 1);      // opts.cores: a test override
         if (K >= 2 && nodeInfos.length >= 8 && typeof Worker !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL && (typeof OSM_NO_PARALLEL === 'undefined')) {
-            const iv = setInterval(() => progress('Reading buildings… ' + Math.min(99, Math.round(done / total * 100)) + '%'), 200);      // pass 3 on child workers: the nodes are the bulk of the file and the blocks are independent
+            stage = 'nodes, ' + K + ' readers'; const iv = setInterval(() => progress('Reading buildings… ' + Math.min(99, Math.round(done / total * 100)) + '% (' + stage + ')'), 200);      // pass 3 on child workers: the nodes are the bulk of the file and the blocks are independent
             try { found = await scanNodesParallel(file, nodeInfos, NI0.slice(0, nu), K, sz => { done += sz; }); T.workers = K; } catch (e) { found = null; done = done0; } finally { clearInterval(iv); }
         }
-        if (!found) found = [await scanNodes(file, nodeInfos, NI, async sz => { done += sz; await tick('Reading buildings…'); })];
+        stage = 'nodes'; if (!found) found = [await scanNodes(file, nodeInfos, NI, async sz => { done += sz; await tick('Reading buildings…'); })];
         for (const r of found) for (let k = 0; k < r.ix.length; k++) { lat[r.ix[k]] = r.la[k]; lon[r.ix[k]] = r.lo[k]; }
-        T.p3 = performance.now() - t0; t0 = performance.now();
+        stage = 'building'; T.p3 = performance.now() - t0; t0 = performance.now();
         let ways; if (tk) { ways = []; for (const w of trackWays) { const p = []; for (const q of w.refs) { const i = idxOf(q); if (i >= 0 && lat[i] === lat[i]) p.push([q, lon[i], lat[i]]); } if (p.length >= 2) ways.push({ p, t: w.tags }); } }   // [id, lon, lat] points, as the egg's analyse() wants them
         const ring = refs => { const p = []; for (const r of refs) { const i = idxOf(r); if (i >= 0 && lat[i] === lat[i]) p.push(lat[i], lon[i]); } if (p.length > 4 && p[0] === p[p.length - 2] && p[1] === p[p.length - 1]) p.length -= 2; return new Float64Array(p); };
         const bs = [];
@@ -1622,7 +1623,7 @@ function osmParserFactory() {
     parse.nodes = scanNodes; return parse;
 }
 function osmWorkerSource() {
-    return 'const parse=(' + osmParserFactory.toString() + ')();self.onmessage=async e=>{self.postMessage({p:\'Reading buildings\u2026 0%\'});try{const r=await parse(e.data.file,m=>self.postMessage({p:m}),{tracks:!!e.data.tracks,cores:e.data.cores});' +
+    return 'const parse=(' + osmParserFactory.toString() + ')();self.onmessage=async e=>{self.postMessage({p:\'Reading buildings\u2026 opening the file\'});try{const r=await parse(e.data.file,m=>self.postMessage({p:m}),{tracks:!!e.data.tracks,cores:e.data.cores});' +
         'self.postMessage({done:r},[r.ringStart.buffer,r.owner.buffer,r.hole.buffer,r.coords.buffer,r.id.buffer,r.h.buffer,r.mh.buffer,r.col.buffer,r.rStart.buffer,r.rCls.buffer,r.rCoords.buffer]);}catch(err){self.postMessage({err:String(err&&err.message||err)});}}';
 }
 async function parseOsm(file, progress, opts) {
@@ -1636,7 +1637,7 @@ async function parseOsm(file, progress, opts) {
                 w.onmessage = e => { heard = true; if (e.data.p) progress(e.data.p); else if (e.data.done) ok(e.data.done); else if (e.data.err) { parserFailed = true; bad(new Error(e.data.err)); } };
                 w.onerror = ev => bad(new Error(ev.message || 'worker failed')); w.postMessage({ file, tracks: !!(opts && opts.tracks), cores: window.__osmCores });
             });
-        } catch (e) { if (parserFailed) throw e; console.warn('earth3d v1.29.17: worker unavailable, reading on the main thread', e); }
+        } catch (e) { if (parserFailed) throw e; console.warn('earth3d v1.29.19: worker unavailable, reading on the main thread', e); }
         finally { if (w) w.terminate(); if (url) URL.revokeObjectURL(url); }
     }
     return osmParserFactory()(file, progress, opts);
@@ -1656,7 +1657,7 @@ function setOsmFromPacked(d, name) {
 }
 async function loadOsmFiles(files) {
     const f = Array.from(files).find(x => /\.pbf$/i.test(x.name)); if (!f) { showToast('Choose an .osm.pbf file', 'fa-triangle-exclamation'); return; }
-    const t0 = performance.now(); busyEl.textContent = 'Reading buildings… 0%'; busyEl.style.display = 'block';
+    const t0 = performance.now(); busyEl.textContent = 'Reading buildings… opening the file'; busyEl.style.display = 'block';
     try {
         try { if (window.AE_EGGS && !window.TrackDayEgg) await window.AE_EGGS.load('race', { silent: true }); } catch (e) { console.debug(e); }      // 1.26.0: the race egg is loaded only now, because a .osm.pbf is being read: it keeps the race tracks
         const d = await parseOsm(f, txt => { busyEl.textContent = txt; }, { tracks: !!(window.TrackDayEgg && window.TrackDayEgg.onOsmWays) });      // the race egg's tracks come out of the same passes
@@ -2038,7 +2039,7 @@ function renderPanel(host) {
     host.appendChild(el(`<div class="e3d-note">${osm.count ? '<b>' + osm.count.toLocaleString() + '</b> buildings from ' + (osm.name || 'a stored file') + '. Go to or remove them in Settings > Imported data.' : 'Import an OpenStreetMap extract (.osm.pbf, for example from Geofabrik or BBBike) to show 3D buildings. You can also drop the file on the map.'}</div>`));
     toggle('Show buildings', 'Extruded from the footprints and heights in the file', () => P.buildings, v => { P.buildings = v; savePrefs(); dirty = true; });
     slider('View distance', 500, 8000, 250, P.bRange, v => (v / 1000).toFixed(1) + ' km', v => { P.bRange = v; savePrefs(); dirty = true; });
-    { const r = el(`<div class="e3d-row"><label>Building style</label><select><option value="plain">Plain (simple blocks)</option><option value="detailed">Detailed (the Hobart Rampage buildings: windows, glass towers, pitched roofs, roof plant)</option><option value="skyline">Skyline (Detailed plus the Rampage tower setbacks and masts)</option></select></div>`), sel = r.querySelector('select'); sel.value = P.bStyle === 'detailed' || P.bStyle === 'skyline' ? P.bStyle : 'plain'; sel.title = 'How the 3D buildings are drawn, on the map and in the eggs that use them'; sel.addEventListener('change', () => { P.bStyle = sel.value; savePrefs(); rebuildBuildingsSoon(); dirty = true; }); host.appendChild(r); }
+    { const r = el(`<div class="e3d-row"><label>Building style</label><select><option value="plain">Plain (simple blocks)</option><option value="detailed">Detailed (the Hobart Rampage buildings: windows, glass towers, pitched roofs, roof plant)</option><option value="skyline">Skyline (Detailed plus the Rampage tower setbacks and masts)</option></select></div>`), sel = r.querySelector('select'); sel.value = P.bStyle === 'detailed' || P.bStyle === 'skyline' ? P.bStyle : 'plain'; sel.title = 'How the 3D buildings are drawn, on the map and in the eggs that use them'; sel.addEventListener('change', () => { P.bStyle = sel.value; P.bStyleSet = true; savePrefs(); rebuildBuildingsSoon(); dirty = true; }); host.appendChild(r); }
     host.appendChild(el('<div class="static-heading">Map loading</div>'));
     toggle('Load ahead', 'Quietly fetches the map around and ahead of where the view is heading, so it is already there when you pan or turn', () => P.prefetch, v => { P.prefetch = v; savePrefs(); });
     { const r = el(`<div class="e3d-row"><label>Saved map tiles</label><select><option value="0">Off</option><option value="100">100 MB</option><option value="300">300 MB</option><option value="1000">1 GB</option><option value="3000">3 GB</option></select><button type="button" class="e3d-clear" style="margin-left:8px">Clear</button></div>`), sel = r.querySelector('select'), clr = r.querySelector('button');
@@ -2228,7 +2229,7 @@ const camApi = {
 
 /* ============================ public API ============================ */
 window.Earth3D = {
-    ver: '1.29.17',      // index.html compares this with APP_VERSION: a stale earth3d folder beside a newer index.html is reported
+    ver: '1.29.19',      // index.html compares this with APP_VERSION: a stale earth3d folder beside a newer index.html is reported
     overlay: overlayApi, cam: camApi, buildings: buildingsApi, look: lookApi,
     refreshPlaces: (id) => { try {       // 1.25.7: with an id only that one line is rebuilt (the Detail rectangle follows the pointer); without, all places
         if (id == null || !placeGroup) { syncPlaces(true); return; }
