@@ -158,11 +158,16 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
     .workspace { flex: 1; display: flex; overflow: hidden; position: relative; }
 
-    .rail { width: 58px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 4px; flex-shrink: 0; z-index: 20; }
-    .rail-btn { width: 42px; height: 42px; border-radius: 9px; background: transparent; border: 1px solid transparent; color: var(--text-3); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 0.92rem; transition: all 0.18s ease; position: relative; }
+    .rail { width: 58px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: flex-start; padding: 12px 0 12px 8px; position: relative; gap: 4px; flex-shrink: 0; z-index: 20; }
+    .rail-btn { width: 42px; height: 42px; border-radius: 9px; background: transparent; border: 1px solid transparent; color: var(--text-3); cursor: pointer; display: inline-flex; align-items: center; justify-content: flex-start; font-size: 0.92rem; transition: background .18s ease, color .18s ease, border-color .18s ease; position: relative; white-space: nowrap; flex: none; }
+    .rail-btn > i { width: 40px; text-align: center; flex: none; }
+    .rail-btn .nm { display: none; padding-right: 14px; font: 500 .8rem system-ui, sans-serif; }
+    .rail-btn.ext { width: auto; z-index: 5; background: var(--surface); border-color: var(--border); box-shadow: 0 2px 10px rgba(0,0,0,.28); color: var(--text-1); }
+    .rail-btn.ext .nm { display: inline; }
+    .rail-btn.active.ext { color: var(--accent); border-color: var(--accent-border); background: var(--surface); }
     .rail-btn:hover { background: var(--surface-2); color: var(--text-1); }
     .rail-btn.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
-    .rail-btn.active::before { content: ''; position: absolute; left: -13px; top: 50%; transform: translateY(-50%); width: 3px; height: 22px; background: var(--accent-fill); border-radius: 0 3px 3px 0; }
+    .rail-btn.active::before { content: ''; position: absolute; left: -9px; top: 50%; transform: translateY(-50%); width: 3px; height: 22px; background: var(--accent-fill); border-radius: 0 3px 3px 0; }
     .rail-spacer { flex: 1; }
 
     .rail-tooltip { position: fixed; padding: 5px 10px; background: var(--text); color: white; font-size: 0.68rem; border-radius: 6px; pointer-events: none; z-index: 9999; opacity: 0; transform: translateX(-4px); transition: opacity 0.12s ease, transform 0.12s ease; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
@@ -823,6 +828,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         .subrail-resizer { display: none; }
         .rail { order: 3; width: 100%; height: 56px; flex-direction: row; justify-content: space-around; align-items: center;
                 padding: 6px 8px; border-right: none; border-top: 1px solid var(--border); gap: 2px; }
+        .rail-btn .nm, .rail-btn.ext .nm { display: none; } .rail-btn.ext { width: 42px; box-shadow: none; }
         .rail-spacer { display: none; }
         .rail-btn.active::before { left: 50%; top: -7px; transform: translateX(-50%); width: 22px; height: 3px; border-radius: 0 0 3px 3px; }
         .rail-tooltip { display: none; }
@@ -1281,14 +1287,14 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
     <div class="workspace">
         <div class="rail" id="rail">
-            <button class="rail-btn active" data-subrail="places" aria-label="Places" data-tooltip="Places"><i class="fas fa-map-location-dot"></i></button>
-            <button class="rail-btn" data-subrail="draw" aria-label="Draw tools" data-tooltip="Draw tools"><i class="fas fa-pen-ruler"></i></button>
-            <button class="rail-btn" id="rail-links" hidden data-subrail="links" aria-label="Links" data-tooltip="Links"><i class="fas fa-link"></i></button>
-            <button class="rail-btn" id="rail-photos" hidden data-subrail="photos" aria-label="Photos" data-tooltip="Photos"><i class="fas fa-images"></i></button>
-            <button class="rail-btn" data-subrail="terrain" aria-label="Terrain (HGT)" data-tooltip="Terrain (HGT)"><i class="fas fa-mountain"></i></button>
-            <button class="rail-btn" data-subrail="layers" aria-label="Layers" data-tooltip="Layers"><i class="fas fa-layer-group"></i></button>
+            <button class="rail-btn active" data-subrail="places" aria-label="Places"><i class="fas fa-map-location-dot"></i><span class="nm">Places</span></button>
+            <button class="rail-btn" data-subrail="draw" aria-label="Draw tools"><i class="fas fa-pen-ruler"></i><span class="nm">Draw tools</span></button>
+            <button class="rail-btn" id="rail-links" hidden data-subrail="links" aria-label="Links"><i class="fas fa-link"></i><span class="nm">Links</span></button>
+            <button class="rail-btn" id="rail-photos" hidden data-subrail="photos" aria-label="Photos"><i class="fas fa-images"></i><span class="nm">Photos</span></button>
+            <button class="rail-btn" data-subrail="terrain" aria-label="Terrain (HGT)"><i class="fas fa-mountain"></i><span class="nm">Terrain (HGT)</span></button>
+            <button class="rail-btn" data-subrail="layers" aria-label="Layers"><i class="fas fa-layer-group"></i><span class="nm">Layers</span></button>
             <div class="rail-spacer"></div>
-            <button class="rail-btn" id="rail-settings" data-overlay="settings" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false" data-tooltip="Settings"><i class="fas fa-gear"></i></button>
+            <button class="rail-btn" id="rail-settings" data-overlay="settings" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false"><i class="fas fa-gear"></i><span class="nm">Settings</span></button>
         </div>
 
         <div class="subrail open" id="subrail">
@@ -1437,7 +1443,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
         <script>
 /* BUILD STAMP: on EVERY code change set BUILD_STAMP to the current local time (YYYY-MM-DD HH:MM:SS, Australia/Hobart).
    If no clock is available set BUILD_STAMP = 'unknown' and increment BUILD_VERSION; with a clock set BUILD_VERSION = null. */
-const BUILD_STAMP   = '2026-12-21 09:29:41'; // BUILD_STAMP
+const BUILD_STAMP   = '2026-12-21 10:52:46'; // BUILD_STAMP
 const BUILD_VERSION = null;                  // BUILD_VERSION
 const BUILD_NOTE    = 'AI had no clock access — version bumped.';
 /* Display only: the page never works the stamp out itself. showBuild() fills the footer from the constants of THIS file and adds a "New" tag
@@ -1579,7 +1585,6 @@ showBuild(document.getElementById('sb-build'), 'index.html');
     <div class="opts-popover" id="opts-popover"></div>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <div class="rail-tooltip" id="rail-tooltip"></div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
@@ -7539,25 +7544,17 @@ showBuild(document.getElementById('sb-build'), 'index.html');
             // ==================== RAIL ====================
             const railEl = document.getElementById('rail');
 
-            const railTooltipEl = document.getElementById('rail-tooltip');
-            let railTooltipTimer = null;
-            document.querySelectorAll('.rail-btn[data-subrail], .rail-btn[data-overlay]').forEach(btn => {
-                btn.addEventListener('mouseenter', () => {
-                    if (railTooltipTimer) clearTimeout(railTooltipTimer);
-                    railTooltipTimer = setTimeout(() => {
-                        const label = btn.getAttribute('data-tooltip') || btn.getAttribute('aria-label') || '';
-                        const rect = btn.getBoundingClientRect();
-                        railTooltipEl.textContent = label;
-                        railTooltipEl.style.top = (rect.top + rect.height / 2 - 10) + 'px';
-                        railTooltipEl.style.left = (rect.right + 8) + 'px';
-                        railTooltipEl.classList.add('show');
-                    }, 300);
-                });
-                btn.addEventListener('mouseleave', () => {
-                    if (railTooltipTimer) clearTimeout(railTooltipTimer);
-                    railTooltipEl.classList.remove('show');
-                });
-            });
+            (function railHoverLabels() {      // 1.29.20: the hovered / keyboard-focused rail button grows rightward over the side panel and shows its name (rail-hover-label skill); the icon does not move
+                const mobile = () => window.matchMedia('(max-width: 700px)').matches; let cur = null, t = 0;
+                const clear = () => { clearTimeout(t); if (cur) { cur.classList.remove('ext'); cur = null; } };
+                const open = b => { clearTimeout(t); if (cur && cur !== b) cur.classList.remove('ext'); cur = b; b.classList.add('ext'); };
+                const btnOf = e => e.target.closest && e.target.closest('.rail-btn');
+                railEl.addEventListener('pointerover', e => { if (e.pointerType === 'touch' || mobile()) return; const b = btnOf(e); if (b) open(b); });
+                railEl.addEventListener('pointerout', e => { const b = btnOf(e); if (!b || b.contains(e.relatedTarget)) return; clearTimeout(t); t = setTimeout(() => { if (cur === b) { b.classList.remove('ext'); cur = null; } }, 90); });
+                railEl.addEventListener('focusin', e => { if (mobile()) return; const b = btnOf(e); if (b && b.matches(':focus-visible')) open(b); });
+                railEl.addEventListener('focusout', e => { const b = btnOf(e); if (!b) return; clearTimeout(t); t = setTimeout(() => { if (cur === b) { b.classList.remove('ext'); cur = null; } }, 90); });
+                window.addEventListener('resize', () => { if (mobile()) clear(); });
+            })();
 
             const railBtns = document.querySelectorAll('.rail-btn[data-subrail]');
             railBtns.forEach(btn => {
@@ -15251,8 +15248,9 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             // Source of truth for the in-app changelog page (Settings > About > Changelog, route #changelog). Newest entry first.
             // Rules: skills/changelog-keeper/SKILL.md. Never edit, reorder or delete past entries. APP_VERSION must equal CHANGELOG[0].v.
             /* CHANGELOG:START */
-                        const APP_VERSION = "1.29.19";
+                        const APP_VERSION = "1.29.20";
             const CHANGELOG = [
+                { v: "1.29.20", date: "2026-12-21", changes: ["The icon rail (Places, Draw, Links, Photos, Terrain, Layers, Settings) now shows each section's name on hover or keyboard focus: the button grows to the right over the side panel and the icon stays put. No flicker moving down the rail, nothing on touch or on a phone-width screen"] },
                 { v: "1.29.19", date: "2026-12-21", changes: ["Opening a file dialog: some browsers take many seconds to show it, so the app now dims and says 'Waiting for the file picker…' (with a spinner) from the click until the picker closes, a file is chosen or the dialog is cancelled; Esc or a click on the message dismisses it", "Settings > 3D > Building style now defaults to Detailed (a Plain that was never chosen on purpose is moved over; a deliberate choice is kept)", "Loading a .osm.pbf: while the blocks are being listed the text shows only the listing percentage and how many blocks were found, instead of an overall 0%"] },
                 { v: "1.29.18", date: "2026-12-21", changes: ["Loading a .osm.pbf: the progress text now names the step it is on (listing blocks, relations, ways, sorting ids, nodes, building) and the block listing shows its own percentage, so a slow or stuck step is visible"] },
                 { v: "1.29.17", date: "2026-12-21", changes: ["Loading a .osm.pbf: if the earth3d folder beside index.html is older than index.html (the cause of the endless 'Reading buildings… 0%' followed by 'the reader thread did not start'), a message now says so and names both versions. Street collection is also capped lower so a regional file cannot exhaust memory"] },
@@ -15697,7 +15695,7 @@ css.textContent += '.ei-rows{position:relative;margin:8px 0 2px;padding-top:14px
             window.addEventListener('hashchange', clSync);
 
             /* small banner asking for persistent storage (once the app has settled) until it is granted or dismissed */
-            (function e3Stale() { setTimeout(() => { try { const E = window.Earth3D; if (E && E.ver !== APP_VERSION) { const m = 'The earth3d folder is ' + (E.ver ? 'v' + E.ver : 'older than v1.29.19') + ' but index.html is v' + APP_VERSION + ': copy the whole project folder over the old one (an old earth3d.js is why buildings will not load), then press Ctrl+F5.'; console.error(m); showToast(m, 'fa-triangle-exclamation', { error: true }); } } catch (e) { console.debug(e); } }, 4000); })();
+            (function e3Stale() { setTimeout(() => { try { const E = window.Earth3D; if (E && E.ver !== APP_VERSION) { const m = 'The earth3d folder is ' + (E.ver ? 'v' + E.ver : 'older than v1.29.20') + ' but index.html is v' + APP_VERSION + ': copy the whole project folder over the old one (an old earth3d.js is why buildings will not load), then press Ctrl+F5.'; console.error(m); showToast(m, 'fa-triangle-exclamation', { error: true }); } } catch (e) { console.debug(e); } }, 4000); })();
             (function filePickerWait() {      // some browsers need many seconds to open the file dialog: dim the app and say so until it closes
             const ov = document.createElement('div'); ov.id = 'file-wait'; ov.setAttribute('role', 'status'); ov.setAttribute('aria-live', 'polite');
             ov.innerHTML = '<div class="fw-box"><div class="fw-sp"></div><div>Waiting for the file picker…<small>Your browser is opening it. Click or press Esc to dismiss.</small></div></div>';

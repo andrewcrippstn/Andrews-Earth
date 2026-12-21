@@ -1,7 +1,7 @@
 {   /* BUILD STAMP: on EVERY code change set BUILD_STAMP to the current local time (YYYY-MM-DD HH:MM:SS, Australia/Hobart).
        If no clock is available set BUILD_STAMP = 'unknown' and increment BUILD_VERSION; with a clock set BUILD_VERSION = null. (tools/stamp.py does it.)
        This file is loaded separately from index.html (and can be cached separately), so it has its own pair; it reports to the page footer through addBuild(). */
-    const BUILD_STAMP   = '2026-12-21 09:29:41'; // BUILD_STAMP
+    const BUILD_STAMP   = '2026-12-21 10:52:46'; // BUILD_STAMP
     const BUILD_VERSION = null;                  // BUILD_VERSION
     const BUILD_NOTE    = 'AI had no clock access — version bumped.';
     try { if (window.addBuild) window.addBuild('trackday-egg.js', BUILD_STAMP, BUILD_VERSION, BUILD_NOTE); } catch (e) { console.debug(e); }

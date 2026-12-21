@@ -1637,7 +1637,7 @@ async function parseOsm(file, progress, opts) {
                 w.onmessage = e => { heard = true; if (e.data.p) progress(e.data.p); else if (e.data.done) ok(e.data.done); else if (e.data.err) { parserFailed = true; bad(new Error(e.data.err)); } };
                 w.onerror = ev => bad(new Error(ev.message || 'worker failed')); w.postMessage({ file, tracks: !!(opts && opts.tracks), cores: window.__osmCores });
             });
-        } catch (e) { if (parserFailed) throw e; console.warn('earth3d v1.29.19: worker unavailable, reading on the main thread', e); }
+        } catch (e) { if (parserFailed) throw e; console.warn('earth3d v1.29.20: worker unavailable, reading on the main thread', e); }
         finally { if (w) w.terminate(); if (url) URL.revokeObjectURL(url); }
     }
     return osmParserFactory()(file, progress, opts);
@@ -2229,7 +2229,7 @@ const camApi = {
 
 /* ============================ public API ============================ */
 window.Earth3D = {
-    ver: '1.29.19',      // index.html compares this with APP_VERSION: a stale earth3d folder beside a newer index.html is reported
+    ver: '1.29.20',      // index.html compares this with APP_VERSION: a stale earth3d folder beside a newer index.html is reported
     overlay: overlayApi, cam: camApi, buildings: buildingsApi, look: lookApi,
     refreshPlaces: (id) => { try {       // 1.25.7: with an id only that one line is rebuilt (the Detail rectangle follows the pointer); without, all places
         if (id == null || !placeGroup) { syncPlaces(true); return; }
